@@ -31,7 +31,7 @@ const MAX_JUMP_SPEED := 4.5        # about a 1 m jump at most
 const GROUND_FRICTION := 6.0
 const AIR_DRAG := 0.15
 const SAMPLE_FRAMES := 5
-const EYE_DROP_FRAC := 0.38        # VR only: the ground sits this fraction of your standing eye height above your real floor
+const EYE_DROP_FRAC := 0.45        # VR only: the ground sits this fraction of your standing eye height above your real floor
 const CALIB_SECONDS := 6.0         # after a spawn the standing height is learned for this long, then frozen
 const PLAYER_RADIUS := 0.18          # only the head collides with trees and walls; the body has no hitbox
 
