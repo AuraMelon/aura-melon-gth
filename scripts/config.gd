@@ -1,7 +1,7 @@
 extends RefCounted
 ## Shared tuning values for the whole game. Distances are in metres.
 
-const MAP_RADIUS := 120.0          # playable circular map
+const MAP_RADIUS := 200.0          # playable circular map
 const SAFE_RADIUS := 14.0          # inside this (from the campfire) you are safe
 const MONSTER_KEEP_OUT := 14.3     # the monster can never get closer to the centre than this
 const SPAWN := Vector2(0.0, 6.5)   # (x, z) where the player starts / respawns
@@ -22,7 +22,7 @@ const DEADZONE := 0.15
 
 # Gorilla-style arm-swing locomotion
 const HAND_RADIUS := 0.18
-const ARM_SCALE := 1.9             # virtual fists reach this many times further than your real arms
+const ARM_SCALE := 2.3             # virtual fists reach this many times further than your real arms
 const RELEASE_MARGIN := 0.03
 const GRAVITY := 9.8
 const JUMP_MULT := 1.1
@@ -31,7 +31,7 @@ const MAX_JUMP_SPEED := 4.5        # about a 1 m jump at most
 const GROUND_FRICTION := 6.0
 const AIR_DRAG := 0.15
 const SAMPLE_FRAMES := 5
-const PLAYER_RADIUS := 0.35
+const PLAYER_RADIUS := 0.18          # only the head collides with trees and walls; the body has no hitbox
 
 const MONSTER_WANDER_SPEED := 1.6
 const MONSTER_CHASE_MIN := 6.0

@@ -156,7 +156,8 @@ static func drone() -> AudioStreamWAV:
 	out.resize(n)
 	for i in n:
 		var t: float = float(i) / float(RATE)
-		var v: float = sin(TAU * 55.0 * t) * 0.5 + sin(TAU * 82.5 * t) * 0.25 + sin(TAU * 110.5 * t) * 0.12
+		# whole numbers of cycles per 6 s so the loop has no click at the seam
+		var v: float = sin(TAU * 55.0 * t) * 0.5 + sin(TAU * 82.5 * t) * 0.25 + sin(TAU * 110.0 * t) * 0.12
 		v *= 0.6 + 0.4 * sin(TAU * t / 6.0)
 		out[i] = v * 0.35
 	return _to_stream(out, true)
@@ -171,4 +172,51 @@ static func drip() -> AudioStreamWAV:
 		var t: float = float(i) / float(RATE)
 		var f: float = 900.0 + 1400.0 * t
 		out[i] = sin(TAU * f * t) * exp(-t * 18.0) * 0.5
+	return _to_stream(out, false)
+
+
+## Piercing shriek that rises and cracks: played when the monster spots you (~1.6 s).
+static func scream() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 91
+	var seconds: float = 1.7
+	var n: int = int(RATE * seconds)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var phase: float = 0.0
+	var phase2: float = 0.0
+	var lp: float = 0.0
+	for i in n:
+		var t: float = float(i) / float(RATE)
+		var env: float = minf(t / 0.03, 1.0) * clampf((seconds - t) / 0.5, 0.0, 1.0)
+		var f: float = 520.0 + 900.0 * minf(t / 0.9, 1.0) + sin(TAU * 7.0 * t) * 70.0
+		phase += TAU * f / float(RATE)
+		phase2 += TAU * f * 1.51 / float(RATE)
+		lp += (rng.randf_range(-1.0, 1.0) - lp) * 0.35
+		var v: float = sin(phase) * 0.55 + sin(phase2) * 0.35 + lp * 0.35
+		v = tanh(v * 3.2)
+		var boom: float = sin(TAU * 48.0 * t) * exp(-t * 3.0) * 0.8
+		out[i] = (v * 0.55 + boom) * env
+	return _to_stream(out, false)
+
+
+## Heavy crash, descending wail and low boom: played when it catches you (~2.4 s).
+static func catch_sting() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 313
+	var seconds: float = 2.4
+	var n: int = int(RATE * seconds)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var phase: float = 0.0
+	var lp: float = 0.0
+	for i in n:
+		var t: float = float(i) / float(RATE)
+		lp += (rng.randf_range(-1.0, 1.0) - lp) * 0.5
+		var crash: float = lp * exp(-t * 5.0) * 1.1
+		var f: float = 1100.0 * exp(-t * 1.6) + 90.0
+		phase += TAU * f / float(RATE)
+		var wail: float = tanh(sin(phase) * 3.0) * clampf(t / 0.02, 0.0, 1.0) * exp(-t * 0.9) * 0.55
+		var boom: float = sin(TAU * (52.0 - t * 12.0) * t) * exp(-t * 1.8) * 1.0
+		out[i] = clampf((crash + wail + boom) * clampf((seconds - t) / 0.4, 0.0, 1.0), -1.0, 1.0)
 	return _to_stream(out, false)

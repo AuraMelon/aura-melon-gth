@@ -23,8 +23,8 @@ var current_speed: float = 0.0
 var center: Vector2 = Vector2.ZERO
 var map_radius: float = Config.MAP_RADIUS
 var keep_out: float = Config.MONSTER_KEEP_OUT
-var spawn_range: Vector2 = Vector2(60.0, 95.0)
-var wander_range: Vector2 = Vector2(35.0, 100.0)
+var spawn_range: Vector2 = Vector2(80.0, 150.0)
+var wander_range: Vector2 = Vector2(50.0, 185.0)
 
 var _rng := RandomNumberGenerator.new()
 var _target: Vector2 = Vector2.ZERO

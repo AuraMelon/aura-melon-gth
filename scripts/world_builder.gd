@@ -19,7 +19,7 @@ var exit_button_pos: Vector3 = Vector3.ZERO
 var exit_button_visual: Node3D = null
 
 # Objectives: switch on every generator to open the vent.
-var generators: Array = []     # {holder, button_pos, button_mat, light, beam, hum, obs, on}
+var generators: Array = []     # {holder, button_pos, button_mat, light, hum, obs, on}
 var vent_pos: Vector2 = Vector2.ZERO
 var vent_open: bool = false
 var _vent_holder: Node3D = null
@@ -237,7 +237,7 @@ func _add_ground(root: Node3D) -> void:
 	sm.set_shader_parameter("albedo_tex", pair["albedo"])
 	sm.set_shader_parameter("normal_tex", pair["normal"])
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(340.0, 340.0)
+	plane.size = Vector2((Config.MAP_RADIUS + 40.0) * 2.0, (Config.MAP_RADIUS + 40.0) * 2.0)
 	_mesh(root, plane, sm, Vector3.ZERO)
 
 
@@ -384,10 +384,10 @@ func _add_exit_button(root: Node3D) -> void:
 
 func _add_pylons(root: Node3D) -> void:
 	var defs: Array = [
-		{"pos": Vector2(0.0, -70.0), "color": Color(0.3, 0.55, 1.0), "label": "N"},
-		{"pos": Vector2(70.0, 0.0), "color": Color(1.0, 0.85, 0.2), "label": "E"},
-		{"pos": Vector2(0.0, 70.0), "color": Color(1.0, 0.3, 0.25), "label": "S"},
-		{"pos": Vector2(-70.0, 0.0), "color": Color(0.75, 0.35, 1.0), "label": "W"},
+		{"pos": Vector2(0.0, -Config.MAP_RADIUS * 0.62), "color": Color(0.3, 0.55, 1.0), "label": "N"},
+		{"pos": Vector2(Config.MAP_RADIUS * 0.62, 0.0), "color": Color(1.0, 0.85, 0.2), "label": "E"},
+		{"pos": Vector2(0.0, Config.MAP_RADIUS * 0.62), "color": Color(1.0, 0.3, 0.25), "label": "S"},
+		{"pos": Vector2(-Config.MAP_RADIUS * 0.62, 0.0), "color": Color(0.75, 0.35, 1.0), "label": "W"},
 	]
 	var conc: Dictionary = TextureGen.make_pair(41, 0.06, 4, Color(0.15, 0.15, 0.16), Color(0.32, 0.31, 0.3), 5.0, 128)
 	var stone := StandardMaterial3D.new()
@@ -455,7 +455,7 @@ func _add_forest(root: Node3D) -> void:
 		variants.append(MeshGen.pine(100 + i * 17, _bark_mat, _needle_mat))
 	var placed: int = 0
 	var attempts: int = 0
-	while placed < 430 and attempts < 6000:
+	while placed < 1000 and attempts < 14000:
 		attempts += 1
 		var p: Vector2 = _random_ring_point(Config.SAFE_RADIUS + 5.0, Config.MAP_RADIUS - 3.0)
 		if _near_landmark(p, 4.0) or not _dense_enough(p):
@@ -480,7 +480,7 @@ func _add_dead_trees(root: Node3D) -> void:
 	var col: Array = [PackedColorArray(), PackedColorArray()]
 	var placed: int = 0
 	var attempts: int = 0
-	while placed < 26 and attempts < 1500:
+	while placed < 52 and attempts < 3000:
 		attempts += 1
 		var p: Vector2 = _random_ring_point(Config.SAFE_RADIUS + 6.0, Config.MAP_RADIUS - 4.0)
 		if _near_landmark(p, 5.0):
@@ -502,7 +502,7 @@ func _add_logs(root: Node3D) -> void:
 	var col := PackedColorArray()
 	var placed: int = 0
 	var attempts: int = 0
-	while placed < 18 and attempts < 800:
+	while placed < 36 and attempts < 1600:
 		attempts += 1
 		var p: Vector2 = _random_ring_point(Config.SAFE_RADIUS + 5.0, Config.MAP_RADIUS - 5.0)
 		if _near_landmark(p, 6.0):
@@ -523,7 +523,7 @@ func _add_rocks(root: Node3D) -> void:
 	var col: Array = [PackedColorArray(), PackedColorArray(), PackedColorArray()]
 	var placed: int = 0
 	var attempts: int = 0
-	while placed < 84 and attempts < 1200:
+	while placed < 150 and attempts < 2400:
 		attempts += 1
 		var p: Vector2 = _random_ring_point(Config.SAFE_RADIUS + 5.0, Config.MAP_RADIUS - 3.0)
 		if _near_landmark(p, 5.0):
@@ -556,7 +556,7 @@ func _add_grass(root: Node3D) -> void:
 	var clump: ArrayMesh = MeshGen.grass_clump(900, 6)
 	var xf: Array = []
 	var col := PackedColorArray()
-	for i in 3800:
+	for i in 6500:
 		var p: Vector2 = _random_ring_point(Config.SAFE_RADIUS + 0.8, Config.MAP_RADIUS)
 		var s: float = _rng.randf_range(0.8, 1.9)
 		var b := Basis.from_euler(Vector3(0.0, _rng.randf() * TAU, 0.0)).scaled(Vector3(s, s, s))
@@ -685,7 +685,6 @@ func _build_generator(root: Node3D) -> Dictionary:
 	var button_mat: StandardMaterial3D = _glow(Color(1.0, 0.15, 0.1), true)
 	var button := _mesh(holder, _cylinder(0.1, 0.1, 0.06, 14), button_mat, Vector3(0.4, 0.78, 0.52))
 	button.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-	var beam := _mesh(holder, _cylinder(0.12, 0.12, 60.0, 8), _beam_mat(Color(1.0, 0.2, 0.15)), Vector3(0.0, 30.0, 0.0))
 	var light := OmniLight3D.new()
 	light.omni_range = 9.0
 	light.light_color = Color(1.0, 0.25, 0.15)
@@ -701,7 +700,7 @@ func _build_generator(root: Node3D) -> Dictionary:
 	hum.volume_db = 2.0
 	holder.add_child(hum)
 	return {"holder": holder, "button_pos": Vector3.ZERO, "button_mat": button_mat, "light": light,
-			"beam": beam, "hum": hum, "obs": -1, "on": false}
+			"hum": hum, "obs": -1, "on": false}
 
 
 func _build_vent(root: Node3D) -> void:
@@ -818,7 +817,7 @@ func reset_objectives() -> void:
 	var base: float = _obj_rng.randf() * TAU
 	for i in generators.size():
 		var g: Dictionary = generators[i]
-		var p: Vector2 = _find_site(base + TAU * float(i) / float(generators.size()), 0.5, 42.0, 95.0, 2.6, placed, 40.0)
+		var p: Vector2 = _find_site(base + TAU * float(i) / float(generators.size()), 0.5, 60.0, Config.MAP_RADIUS - 20.0, 2.6, placed, 70.0)
 		placed.append(p)
 		var holder: Node3D = g["holder"]
 		holder.position = Vector3(p.x, 0.0, p.y)
@@ -827,7 +826,7 @@ func reset_objectives() -> void:
 		g["obs"] = obstacles.add(p, 1.0, 1.4)
 		g["on"] = false
 		_set_generator_look(g, false)
-	vent_pos = _find_site(_obj_rng.randf() * TAU, PI, 40.0, 100.0, 3.2, placed, 32.0)
+	vent_pos = _find_site(_obj_rng.randf() * TAU, PI, 60.0, Config.MAP_RADIUS - 15.0, 3.2, placed, 50.0)
 	_vent_holder.position = Vector3(vent_pos.x, 0.0, vent_pos.y)
 	_vent_holder.rotation = Vector3.ZERO
 	_vent_cover.position = Vector3(0.0, 0.14, 0.0)
@@ -839,12 +838,10 @@ func reset_objectives() -> void:
 
 func _set_generator_look(g: Dictionary, on: bool) -> void:
 	var mat: StandardMaterial3D = g["button_mat"]
-	var beam: MeshInstance3D = g["beam"]
 	var light: OmniLight3D = g["light"]
 	var hum: AudioStreamPlayer3D = g["hum"]
 	var c: Color = Color(0.3, 1.0, 0.4) if on else Color(1.0, 0.15, 0.1)
 	mat.albedo_color = c
-	(beam.material_override as StandardMaterial3D).albedo_color = Color(c.r, c.g, c.b, 0.28)
 	light.light_color = Color(0.8, 1.0, 0.6) if on else c
 	light.light_energy = 1.8 if on else 0.5
 	if on:

@@ -49,6 +49,9 @@ var _fade_quad: MeshInstance3D
 var _fade_mat: StandardMaterial3D
 var _wind: AudioStreamPlayer
 var _heartbeat: AudioStreamPlayer
+var _scare: AudioStreamPlayer
+var _catch: AudioStreamPlayer
+var _last_scare_ms: int = -100000
 
 
 func _ready() -> void:
@@ -179,6 +182,15 @@ func _build_audio() -> void:
 	add_child(_heartbeat)
 	_heartbeat.play()
 
+	_scare = AudioStreamPlayer.new()
+	_scare.stream = AudioGen.scream()
+	_scare.volume_db = 5.0
+	add_child(_scare)
+	_catch = AudioStreamPlayer.new()
+	_catch.stream = AudioGen.catch_sting()
+	_catch.volume_db = 6.0
+	add_child(_catch)
+
 
 func _fade_to(alpha: float, seconds: float) -> Tween:
 	_fade_quad.visible = true
@@ -244,7 +256,7 @@ func enter_level() -> void:
 	level2.set_active(false)
 	weather.set_active(true)
 	world.reset_objectives()
-	monster.configure(Vector2.ZERO, Config.MAP_RADIUS, Config.MONSTER_KEEP_OUT, Vector2(60.0, 95.0), Vector2(35.0, 100.0))
+	monster.configure(Vector2.ZERO, Config.MAP_RADIUS, Config.MONSTER_KEEP_OUT, Vector2(80.0, 150.0), Vector2(50.0, 185.0))
 	monster.obstacles = world.obstacles
 	monster.visible = true
 	monster.process_mode = Node.PROCESS_MODE_INHERIT
@@ -310,7 +322,7 @@ func start_countdown() -> void:
 	_door_opened = false
 	_last_tick = -1
 	lobby.press_button_visual(true)
-	lobby.beep(660.0)
+	pass   # no beeps
 
 
 func leave_level() -> void:
@@ -399,7 +411,7 @@ func _run_countdown(delta: float) -> void:
 	if tick != _last_tick and tick >= 1:
 		_last_tick = tick
 		UiFont.set_text(lobby.countdown_label, str(tick))
-		lobby.beep(520.0 + float(Config.COUNTDOWN_SECONDS - tick) * 90.0)
+		pass   # no beeps
 	if not _door_opened and countdown_left <= 2.6:
 		_door_opened = true
 		lobby.open_door(2.4, get_tree())
@@ -443,7 +455,11 @@ func _update_heartbeat(head: Vector2) -> void:
 # ------------------------------------------------------------------- events
 
 func _on_chase_started() -> void:
-	pass   # the roar and the heartbeat are the warning - no text
+	# A loud shriek the moment it spots you (no text - sound only).
+	var now: int = Time.get_ticks_msec()
+	if now - _last_scare_ms > 4000 and not is_caught:
+		_last_scare_ms = now
+		_scare.play()
 
 
 func _on_gave_up() -> void:
@@ -456,6 +472,8 @@ func _on_caught() -> void:
 	if is_caught:
 		return
 	is_caught = true
+	_scare.stop()
+	_catch.play()
 	caught_count += 1
 	stats["caught"] += 1
 	_save_stats()

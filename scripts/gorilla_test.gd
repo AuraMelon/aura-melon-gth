@@ -3,6 +3,8 @@ extends Node
 ##   godot --headless --path . --fixed-fps 72 -- --gorillatest
 ## Prints GORILLATEST PASS / FAIL and exits with 0 / 1.
 
+const Config = preload("res://scripts/config.gd")
+
 var main = null
 var _failed: bool = false
 
@@ -104,10 +106,10 @@ func _run(p) -> void:
 
 	# --- 7. The player cannot be dragged outside the map.
 	p.reset_motion()
-	p.teleport_to(Vector2(0.0, 119.5))
+	p.teleport_to(Vector2(0.0, Config.MAP_RADIUS - 0.5))
 	for i in 20:
 		_step(p, Vector3(-0.3, 0.05, -0.45 + 0.03 * float(i)), AIR_R)
-	_check(p.head_pos2().length() <= 120.001, "map boundary still holds")
+	_check(p.head_pos2().length() <= Config.MAP_RADIUS + 0.001, "map boundary still holds")
 
 	# --- 8. A natural arm swing with REAL (short) arms reaches the ground and moves you.
 	# Camera is at 1.7 m, so a hand swung forward at knee height (0.75 m) must count as touching.

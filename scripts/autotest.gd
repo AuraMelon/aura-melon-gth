@@ -37,8 +37,8 @@ func _ready() -> void:
 
 ## Parks the monster on the far west side, well away from anything the test does.
 func _park_monster_far() -> void:
-	main.monster.pos2 = Vector2(-95.0, 0.0)
-	main.monster._target = Vector2(-95.0, 30.0)
+	main.monster.pos2 = Vector2(-150.0, 0.0)
+	main.monster._target = Vector2(-150.0, 30.0)
 	main.monster._timer = 60.0
 
 
