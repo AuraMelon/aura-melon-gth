@@ -315,13 +315,13 @@ func _add_sign(root: Node3D) -> void:
 	post.size = Vector3(0.14, 2.6, 0.14)
 	_mesh(holder, post, _wood_mat, Vector3(0.0, 1.3, 0.0))
 	var board := BoxMesh.new()
-	board.size = Vector3(3.6, 1.75, 0.1)
+	board.size = Vector3(3.0, 1.5, 0.1)
 	_mesh(holder, board, _wood_mat, Vector3(0.0, 2.2, 0.0))
 
 	var text := Label3D.new()
-	text.text = "SAFE ZONE\nThe monster cannot enter here.\nStep outside the green ring\nand it will hunt you.\n\nMOVE LIKE A GORILLA:\nPush your fists off the ground,\ntrees and rocks. Right stick: turn"
-	text.pixel_size = 0.0045
-	text.font_size = 36
+	text.text = "SAFE ZONE\n\nleave the ring\nand it hunts you"
+	text.pixel_size = 0.0075
+	text.font_size = 40
 	text.outline_size = 4
 	text.modulate = Color(0.95, 0.9, 0.75)
 	text.outline_modulate = Color(0.05, 0.03, 0.02)
@@ -342,14 +342,20 @@ func _add_exit_button(root: Node3D) -> void:
 	var btn_mat: StandardMaterial3D = _glow(Color(1.0, 0.6, 0.1), true)
 	var btn := _mesh(holder, _cylinder(0.14, 0.14, 0.07, 16), btn_mat, Vector3(0.0, 1.04, 0.0))
 	exit_button_visual = btn
+	var sign_post := BoxMesh.new()
+	sign_post.size = Vector3(0.08, 1.8, 0.08)
+	_mesh(holder, sign_post, _wood_mat, Vector3(0.0, 0.9, -0.55))
+	var plate := BoxMesh.new()
+	plate.size = Vector3(1.1, 0.4, 0.06)
+	_mesh(holder, plate, _wood_mat, Vector3(0.0, 1.65, -0.55))
 	var label := Label3D.new()
-	label.text = "LEAVE LEVEL\npunch the button"
-	label.pixel_size = 0.0032
-	label.font_size = 40
-	label.outline_size = 6
+	label.text = "LEAVE"
+	label.pixel_size = 0.0045
+	label.font_size = 48
+	label.outline_size = 4
 	label.modulate = Color(1.0, 0.75, 0.3)
-	label.position = Vector3(0.0, 1.55, 0.0)
-	label.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	label.outline_modulate = Color(0.05, 0.03, 0.02)
+	label.position = Vector3(0.0, 1.65, -0.51)
 	holder.add_child(label)
 	exit_button_pos = pos + Vector3(0.0, 1.07, 0.0)
 	obstacles.add(Vector2(pos.x, pos.z), 0.4, 1.0)

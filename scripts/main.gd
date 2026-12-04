@@ -11,7 +11,6 @@ const WorldBuilder = preload("res://scripts/world_builder.gd")
 const LobbyBuilder = preload("res://scripts/lobby_builder.gd")
 const PlayerRig = preload("res://scripts/player_rig.gd")
 const Monster = preload("res://scripts/monster.gd")
-const Watch = preload("res://scripts/watch.gd")
 const AudioGen = preload("res://scripts/audio_gen.gd")
 
 enum Phase { LOBBY, COUNTDOWN, TRANSITION, PLAYING }
@@ -25,7 +24,6 @@ var world = null
 var lobby = null
 var player = null
 var monster = null
-var watch = null
 
 var caught_count: int = 0       # this session
 var escapes: int = 0            # this session
@@ -39,13 +37,10 @@ var _door_opened: bool = false
 var _last_tick: int = -1
 var _press_cooldown: float = 0.0
 
-var _message_label: Label3D
 var _fade_quad: MeshInstance3D
 var _fade_mat: StandardMaterial3D
 var _wind: AudioStreamPlayer
 var _heartbeat: AudioStreamPlayer
-var _message_timer: float = 0.0
-var _hud_timer: float = 0.0
 
 
 func _ready() -> void:
@@ -73,8 +68,6 @@ func _ready() -> void:
 	monster.gave_up.connect(_on_gave_up)
 	monster.caught_player.connect(_on_caught)
 
-	watch = Watch.new()
-	watch.setup(player.left_hand)
 	_build_camera_overlays()
 	_build_audio()
 
@@ -153,16 +146,6 @@ func _build_camera_overlays() -> void:
 	_fade_quad.visible = false
 	cam.add_child(_fade_quad)
 
-	_message_label = Label3D.new()
-	_message_label.pixel_size = 0.0012
-	_message_label.font_size = 48
-	_message_label.outline_size = 10
-	_message_label.no_depth_test = true
-	_message_label.render_priority = 20
-	_message_label.position = Vector3(0.0, -0.1, -1.2)
-	_message_label.visible = false
-	cam.add_child(_message_label)
-
 
 func _build_audio() -> void:
 	_wind = AudioStreamPlayer.new()
@@ -175,13 +158,6 @@ func _build_audio() -> void:
 	_heartbeat.volume_db = -80.0
 	add_child(_heartbeat)
 	_heartbeat.play()
-
-
-func _show_message(text: String, seconds: float, color: Color = Color(1.0, 0.95, 0.8)) -> void:
-	_message_label.text = text
-	_message_label.modulate = color
-	_message_label.visible = true
-	_message_timer = seconds
 
 
 func _fade_to(alpha: float, seconds: float) -> Tween:
@@ -224,8 +200,6 @@ func enter_lobby() -> void:
 	player.teleport_to(lobby.spawn_world())
 	_door_opened = false
 	_last_tick = -1
-	_message_label.visible = false
-	_show_message("Welcome to the lobby.\nPunch the red button when you're ready.", 8.0)
 
 
 func enter_level() -> void:
@@ -248,10 +222,6 @@ func enter_level() -> void:
 	monster.reset()
 	stats["runs"] += 1
 	_save_stats()
-	if xr_active:
-		_show_message("Welcome, gorilla.\nPush your fists off the ground to move.\nStay inside the green ring - the monster hunts anyone outside it.", 10.0)
-	else:
-		_show_message("Welcome. Stay inside the green ring.\nThe monster hunts anyone outside it.", 9.0)
 
 
 ## Used by the developer screenshot tool.
@@ -271,7 +241,6 @@ func start_countdown() -> void:
 	_last_tick = -1
 	lobby.press_button_visual(true)
 	lobby.beep(660.0)
-	_message_label.visible = false
 
 
 func leave_level() -> void:
@@ -313,11 +282,6 @@ func check_buttons(hands: Array) -> void:
 
 func _process(delta: float) -> void:
 	_press_cooldown = maxf(0.0, _press_cooldown - delta)
-	if _message_timer > 0.0:
-		_message_timer -= delta
-		if _message_timer <= 0.0:
-			_message_label.visible = false
-
 	if phase == Phase.LOBBY or phase == Phase.COUNTDOWN or phase == Phase.PLAYING:
 		check_buttons([player.left_hand.global_position, player.right_hand.global_position])
 
@@ -328,11 +292,6 @@ func _process(delta: float) -> void:
 	var head: Vector2 = player.head_pos2()
 	if phase == Phase.PLAYING:
 		_run_level(delta, head)
-
-	_hud_timer -= delta
-	if _hud_timer <= 0.0:
-		_hud_timer = 0.066
-		_update_watch(head)
 
 
 func _run_countdown(delta: float) -> void:
@@ -352,15 +311,11 @@ func _run_countdown(delta: float) -> void:
 
 func _run_level(delta: float, head: Vector2) -> void:
 	var dist_center: float = head.length()
-	var was_safe: bool = player_safe
 	player_safe = dist_center < Config.SAFE_RADIUS
 	best_distance = maxf(best_distance, dist_center)
 
 	if not is_caught:
 		monster.update_ai(delta, head, player_safe)
-
-	if was_safe and not player_safe and not is_caught:
-		_show_message("DANGER! Something is hunting you.\nRun back to the green ring!", 4.0, Config.DANGER_COLOR)
 
 	_update_heartbeat(head)
 
@@ -376,44 +331,16 @@ func _update_heartbeat(head: Vector2) -> void:
 		_heartbeat.volume_db = move_toward(_heartbeat.volume_db, -80.0, 1.5)
 
 
-func _update_watch(head: Vector2) -> void:
-	var in_level: bool = phase == Phase.PLAYING or (phase == Phase.TRANSITION and level_root.visible)
-	var f: Vector2 = player.head_forward2()
-	var d: float = head.distance_to(monster.pos2) if in_level else 999.0
-	var hunted: bool = in_level and (monster.state == Monster.State.CHASE or monster.state == Monster.State.WINDUP)
-	var status: String = "SAFE"
-	if hunted:
-		status = "RUN!"
-	elif not player_safe:
-		status = "DANGER"
-	watch.update_face({
-		"mode": "level" if in_level else "lobby",
-		"player_pos": head,
-		"heading_deg": rad_to_deg(atan2(f.x, -f.y)),
-		"monster_pos": monster.pos2,
-		"monster_dist": d,
-		"monster_active": in_level,
-		"hunted": hunted,
-		"safe": player_safe,
-		"status_text": status,
-		"countdown": ceili(countdown_left) if phase == Phase.COUNTDOWN else -1,
-		"caught": stats["caught"],
-		"escapes": stats["escapes"],
-		"landmarks": world.landmarks,
-	})
-
-
 # ------------------------------------------------------------------- events
 
 func _on_chase_started() -> void:
-	_show_message("RUN!\nGet back inside the green ring!", 4.0, Config.DANGER_COLOR)
+	pass   # the roar and the heartbeat are the warning - no text
 
 
 func _on_gave_up() -> void:
 	escapes += 1
 	stats["escapes"] += 1
 	_save_stats()
-	_show_message("You made it back.\nIt lost you... for now.", 4.0, Config.SAFE_COLOR)
 
 
 func _on_caught() -> void:
@@ -424,7 +351,6 @@ func _on_caught() -> void:
 	stats["caught"] += 1
 	_save_stats()
 	player.enabled = false
-	_show_message("YOU WERE CAUGHT!", 99.0, Config.DANGER_COLOR)
 	var tw: Tween = _fade_to(1.0, 0.35)
 	tw.tween_interval(2.2)
 	tw.tween_callback(_respawn)
@@ -442,4 +368,3 @@ func _respawn() -> void:
 	player_safe = true
 	player.enabled = true
 	is_caught = false
-	_show_message("You woke up back at the campfire.\nStay in the ring... or explore if you dare.", 6.0)

@@ -268,8 +268,8 @@ func _add_door() -> void:
 		rivet.rings = 4
 		_mi(door, rivet, _rust, Vector3(cos(a) * 2.2, sin(a) * 2.2, 0.22))
 	var title := Label3D.new()
-	title.text = "LEVEL 01\nTHE FOREST"
-	title.pixel_size = 0.0085
+	title.text = "LEVEL 1"
+	title.pixel_size = 0.011
 	title.font_size = 64
 	title.outline_size = 10
 	title.modulate = Color(0.9, 0.8, 0.5)
@@ -298,29 +298,37 @@ func _add_pedestal() -> void:
 	start_button_mat = _glow(Color(1.0, 0.1, 0.08))
 	start_button_visual = _mi(root, _cyl(0.17, 0.17, 0.09, 20), start_button_mat, Vector3(0.0, 1.09, z))
 	start_button_pos = Config.LOBBY_CENTER + Vector3(0.0, 1.14, z)
+	# Small sign plate on the front of the pedestal.
+	var plate_holder := Node3D.new()
+	plate_holder.position = Vector3(0.0, 0.62, z + 0.545)
+	plate_holder.rotation_degrees = Vector3(-14.0, 0.0, 0.0)
+	root.add_child(plate_holder)
+	_mi(plate_holder, _box(0.62, 0.22, 0.04), _dark, Vector3.ZERO)
 	var label := Label3D.new()
-	label.text = "START\npunch the red button"
-	label.pixel_size = 0.0034
+	label.text = "START"
+	label.pixel_size = 0.0028
 	label.font_size = 48
-	label.outline_size = 8
-	label.modulate = Color(1.0, 0.45, 0.35)
-	label.outline_modulate = Color(0.08, 0.0, 0.0)
-	label.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-	label.position = Vector3(0.0, 1.75, z)
-	root.add_child(label)
+	label.outline_size = 3
+	label.modulate = Color(1.0, 0.35, 0.28)
+	label.outline_modulate = Color(0.1, 0.0, 0.0)
+	label.position = Vector3(0.0, 0.0, 0.025)
+	plate_holder.add_child(label)
 	_halo(root, Vector3(0.0, 1.15, z), 1.2, Color(1.0, 0.15, 0.1, 0.5))
 
+	# Countdown shown on a sign hanging from the ceiling, facing the entrance.
+	var sign_pos := Vector3(0.0, 3.6, z - 1.6)
+	_mi(root, _cyl(0.02, 0.02, 3.0, 5), _dark, sign_pos + Vector3(-0.5, 1.7, 0.0))
+	_mi(root, _cyl(0.02, 0.02, 3.0, 5), _dark, sign_pos + Vector3(0.5, 1.7, 0.0))
+	_mi(root, _box(1.5, 1.2, 0.1), _dark, sign_pos)
+	_mi(root, _box(1.6, 1.3, 0.06), _metal, sign_pos + Vector3(0.0, 0.0, -0.05))
 	countdown_label = Label3D.new()
 	countdown_label.text = ""
-	countdown_label.pixel_size = 0.012
+	countdown_label.pixel_size = 0.009
 	countdown_label.font_size = 120
-	countdown_label.outline_size = 16
+	countdown_label.outline_size = 6
 	countdown_label.modulate = Color(1.0, 0.3, 0.2)
 	countdown_label.outline_modulate = Color(0.1, 0.0, 0.0)
-	countdown_label.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-	countdown_label.no_depth_test = true
-	countdown_label.render_priority = 5
-	countdown_label.position = Vector3(0.0, 3.3, z - 1.5)
+	countdown_label.position = sign_pos + Vector3(0.0, 0.0, 0.06)
 	root.add_child(countdown_label)
 
 	_obs(0.0, z, 0.6, 1.0)
@@ -350,19 +358,19 @@ func _add_boards() -> void:
 	var a_left: float = deg_to_rad(200.0)
 	var a_right: float = deg_to_rad(-20.0)
 	stats_label = _board(Vector3(cos(a_left) * r, 2.7, sin(a_left) * r), Vector2(3.8, 2.4),
-			"YOUR RECORD", 44, 0.0078, Color(0.6, 1.0, 0.7))
-	_board(Vector3(cos(a_right) * r, 2.7, sin(a_right) * r), Vector2(4.4, 2.8),
-			"HOW TO SURVIVE\n\n1. Swing your fists off the ground,\n    walls, rocks and trees to move.\n2. Let go while swinging to fly.\n3. Stay inside the green ring.\n    The monster can't enter it.\n4. Leave it and the hunt begins.\n    It only gets faster.", 36, 0.0068, Color(0.95, 0.9, 0.7))
+			"RUNS 0\nESCAPES 0\nCAUGHT 0", 56, 0.0085, Color(0.6, 1.0, 0.7))
+	_board(Vector3(cos(a_right) * r, 2.7, sin(a_right) * r), Vector2(4.0, 2.2),
+			"SWING YOUR FISTS\nTO MOVE\n\nSTAY IN THE LIGHT", 56, 0.0085, Color(0.95, 0.9, 0.7))
 	set_stats(0, 0, 0)
 
 
 func set_stats(runs: int, escapes: int, caught: int) -> void:
-	stats_label.text = "YOUR RECORD\n\nRuns started:    %d\nEscapes:         %d\nTimes caught:    %d" % [runs, escapes, caught]
+	stats_label.text = "RUNS %d\nESCAPES %d\nCAUGHT %d" % [runs, escapes, caught]
 
 
 func _add_posters() -> void:
 	var r: float = Config.LOBBY_RADIUS - 0.15
-	var lines: Array = ["IT SEES\nYOU", "DON'T LEAVE\nTHE LIGHT", "RUN"]
+	var lines: Array = ["", "RUN", ""]
 	var angles: Array = [60.0, 125.0, 245.0]
 	for i in 3:
 		var a: float = deg_to_rad(float(angles[i]))

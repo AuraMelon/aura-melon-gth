@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
+
 env:
   GODOT_VERSION: "4.6.3"
   VENDORS_VERSION: "5.1.0-stable"
