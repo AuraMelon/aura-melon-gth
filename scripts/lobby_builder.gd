@@ -368,6 +368,9 @@ func _add_boards() -> void:
 			"RUNS 0\nESCAPES 0\nCAUGHT 0", 56, 0.0085, Color(0.6, 1.0, 0.7))
 	_board(Vector3(cos(a_right) * r, 2.7, sin(a_right) * r), Vector2(4.0, 2.2),
 			"SWING YOUR FISTS\nTO MOVE\n\nSTAY IN THE LIGHT", 56, 0.0085, Color(0.95, 0.9, 0.7))
+	# Credit for the monster model (CC BY 4.0 requires it)
+	_board(Vector3(cos(deg_to_rad(158.0)) * r, 1.7, sin(deg_to_rad(158.0)) * r), Vector2(2.8, 0.8),
+			"MONSTER MODEL\nFUN MONKEY HORROR RIG BY RADIELL31 (CC BY 4.0)", 40, 0.005, Color(0.75, 0.7, 0.6))
 	set_stats(0, 0, 0)
 
 

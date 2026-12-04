@@ -240,102 +240,146 @@ func _apply_transform() -> void:
 
 
 # ------------------------------------------------------------------ visuals
+## The body is the "Fun monkey horror rig" model (CC BY 4.0, radiell31). It has no legs and no
+## animations, so it hovers, and every bone is posed here in code.
+
+const MODEL_PATH := "res://models/monkey.glb"
+const BONE_NAMES := ["Spine", "Spine1", "Spine2", "Neck", "Head", "LeftArm", "LeftForeArm", "RightArm", "RightForeArm"]
+const HOVER := 0.9
+
+var _model: Node3D
+var _sk: Skeleton3D
+var _bone: Dictionary = {}
+var _pose_lean: float = 0.5
+
+
+## Swaps in the darkened, blood-splattered textures (fur, face with red eyes, fur).
+func _repaint(root: Node) -> void:
+	var paths: Array = ["res://models/monkey_fur.png", "res://models/monkey_face.png", "res://models/monkey_fur2.png"]
+	var meshes: Array = []
+	_collect_meshes(root, meshes)
+	for k in mini(meshes.size(), paths.size()):
+		var mi: MeshInstance3D = meshes[k]
+		var src: Material = mi.get_active_material(0)
+		var mat: StandardMaterial3D = src.duplicate() if src is StandardMaterial3D else StandardMaterial3D.new()
+		mat.albedo_texture = load(paths[k])
+		mat.albedo_color = Color(0.62, 0.58, 0.58) if k != 1 else Color(1, 1, 1)
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+		mat.roughness = 0.95
+		mat.metallic = 0.0
+		mat.metallic_specular = 0.15
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED if k == 1 else mat.cull_mode
+		mi.material_override = mat
+
+
+func _collect_meshes(n: Node, out: Array) -> void:
+	if n is MeshInstance3D:
+		out.append(n)
+	for c in n.get_children():
+		_collect_meshes(c, out)
+
+
+func _bone_key(full: String) -> String:
+	var n: String = full.replace("mixamorig_", "").replace("mixamorig:", "")
+	var us: int = n.rfind("_")
+	if us > 0 and n.substr(us + 1).is_valid_int():
+		n = n.substr(0, us)
+	return n
+
+
+## Rotates a bone by `world_rot` (a rotation in skeleton space) on top of its rest pose.
+func _pose_bone(key: String, world_rot: Basis) -> void:
+	if not _bone.has(key):
+		return
+	var i: int = _bone[key]
+	var p: int = _sk.get_bone_parent(i)
+	var parent_g: Basis = _sk.get_bone_global_pose(p).basis if p >= 0 else Basis.IDENTITY
+	var rest: Transform3D = _sk.get_bone_rest(i)
+	var target: Basis = world_rot * (parent_g * rest.basis)
+	_sk.set_bone_pose_rotation(i, (parent_g.inverse() * target).orthonormalized().get_rotation_quaternion())
+
+
+func _rx(a: float) -> Basis:
+	return Basis(Vector3.RIGHT, a)
+
+
+func _ry(a: float) -> Basis:
+	return Basis(Vector3.UP, a)
+
+
+func _rz(a: float) -> Basis:
+	return Basis(Vector3.BACK, a)
+
 
 func _process(delta: float) -> void:
-	if _visual == null:
+	if _sk == null:
 		return
+	var t: float = Time.get_ticks_msec() * 0.001
 	if _moving:
-		_anim += delta * (3.0 + current_speed * 1.6)
-	var swing: float = sin(_anim)
-	_leg_l.rotation.x = swing * 0.7
-	_leg_r.rotation.x = -swing * 0.7
-	if state == State.WINDUP:
-		var shake: float = sin(Time.get_ticks_msec() * 0.05) * 0.08
-		_arm_l.rotation.x = -2.5 + shake
-		_arm_r.rotation.x = -2.5 - shake
-		_head.rotation.x = -0.5
-		_visual.position.y = 0.0
+		_anim += delta * (2.2 + current_speed * 1.1)
+	var swing: float = sin(_anim) if _moving else 0.0
+	var chase: bool = state == State.CHASE
+	var wind: bool = state == State.WINDUP
+	var lean_target: float = 0.95 if chase else (0.15 if wind else 0.55)
+	_pose_lean = lerpf(_pose_lean, lean_target, clampf(delta * 5.0, 0.0, 1.0))
+	var breathe: float = sin(t * 1.7) * 0.02
+	# Spine: lean forward, spread over three bones
+	var per: float = _pose_lean / 3.0 + breathe
+	_pose_bone("Spine", _rx(per))
+	_pose_bone("Spine1", _rx(per))
+	_pose_bone("Spine2", _rx(per))
+	# Head: lifted back to roar, otherwise lowered and slowly searching
+	if wind:
+		_pose_bone("Neck", _rx(-0.45))
+		_pose_bone("Head", _rx(-0.5) * _ry(sin(t * 50.0) * 0.06))
 	else:
-		_arm_l.rotation.x = -swing * 0.8 - 0.3
-		_arm_r.rotation.x = swing * 0.8 - 0.3
-		_head.rotation.x = 0.0
-		_visual.position.y = absf(swing) * 0.06
+		_pose_bone("Neck", _rx(-0.25 - (0.25 if chase else 0.0)))
+		_pose_bone("Head", _ry(sin(t * 0.6) * 0.3 if not chase else 0.0) * _rx(-0.1))
+	# Arms: T-pose -> hang down (Z), swing forward (X), elbows bent
+	var arm_down: float = 1.5
+	var reach: float = 0.7 if chase else 0.45
+	for side in [-1.0, 1.0]:
+		var key: String = "LeftArm" if side < 0.0 else "RightArm"
+		var fkey: String = "LeftForeArm" if side < 0.0 else "RightForeArm"
+		var phase: float = swing * (-side)       # arms alternate
+		if wind:
+			var shake: float = sin(t * 55.0) * 0.07
+			_pose_bone(key, _rx(-0.15 + shake) * _rz(-side * 1.15))
+			_pose_bone(fkey, _rx(-0.3))
+		else:
+			var fwd: float = 0.2 + phase * reach + (0.3 if chase else 0.0)
+			_pose_bone(key, _rx(-fwd) * _rz(side * arm_down))
+			_pose_bone(fkey, _rx(-(0.5 + maxf(0.0, phase) * 0.45)))
+	var bob: float = sin(t * 2.0) * 0.05 + absf(swing) * 0.07
+	_visual.position.y = HOVER + bob + (0.15 if chase else 0.0)
+	_visual.rotation.z = swing * 0.05
 
 
 func _build_visual() -> void:
 	_visual = Node3D.new()
 	add_child(_visual)
-
-	var skin := StandardMaterial3D.new()
-	skin.albedo_color = Color(0.06, 0.05, 0.07)
-	skin.roughness = 0.9
-
-	var eye_mat := StandardMaterial3D.new()
-	eye_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	eye_mat.albedo_color = Color(1.0, 0.1, 0.05)
-	eye_mat.disable_fog = true
-
-	var torso := MeshInstance3D.new()
-	var torso_mesh := CapsuleMesh.new()
-	torso_mesh.radius = 0.45
-	torso_mesh.height = 1.9
-	torso.mesh = torso_mesh
-	torso.material_override = skin
-	torso.position = Vector3(0.0, 1.95, 0.0)
-	torso.rotation_degrees = Vector3(-12.0, 0.0, 0.0)
-	_visual.add_child(torso)
-
-	_head = Node3D.new()
-	_head.position = Vector3(0.0, 3.0, -0.25)
-	_visual.add_child(_head)
-	var head_mesh_inst := MeshInstance3D.new()
-	var head_mesh := SphereMesh.new()
-	head_mesh.radius = 0.3
-	head_mesh.height = 0.7
-	head_mesh_inst.mesh = head_mesh
-	head_mesh_inst.material_override = skin
-	_head.add_child(head_mesh_inst)
-
-	var eye_mesh := SphereMesh.new()
-	eye_mesh.radius = 0.055
-	eye_mesh.height = 0.11
-	eye_mesh.radial_segments = 8
-	eye_mesh.rings = 4
-	for sx in [-1.0, 1.0]:
-		var eye := MeshInstance3D.new()
-		eye.mesh = eye_mesh
-		eye.material_override = eye_mat
-		eye.position = Vector3(0.12 * sx, 0.05, -0.27)
-		_head.add_child(eye)
-
+	var scene: PackedScene = load(MODEL_PATH)
+	_model = scene.instantiate()
+	_model.rotation.y = PI          # the model faces +Z, the monster walks towards -Z
+	_model.scale = Vector3.ONE * 0.8
+	_visual.add_child(_model)
+	_sk = _model.find_child("Skeleton3D", true, false)
+	_repaint(_model)
+	for i in _sk.get_bone_count():
+		_bone[_bone_key(_sk.get_bone_name(i))] = i
+	# Red glow in the hollow face
+	var head_i: int = int(_bone.get("Head", -1))
+	var attach := BoneAttachment3D.new()
+	_sk.add_child(attach)
+	attach.bone_idx = head_i
 	var eye_light := OmniLight3D.new()
-	eye_light.light_color = Color(1.0, 0.15, 0.1)
-	eye_light.light_energy = 1.2
+	eye_light.light_color = Color(1.0, 0.12, 0.08)
+	eye_light.light_energy = 0.8
 	eye_light.omni_range = 7.0
 	eye_light.shadow_enabled = false
-	eye_light.position = Vector3(0.0, 0.05, -0.6)
-	_head.add_child(eye_light)
-
-	_arm_l = _make_limb(skin, Vector3(-0.62, 2.55, 0.0), 0.13, 2.0)
-	_arm_r = _make_limb(skin, Vector3(0.62, 2.55, 0.0), 0.13, 2.0)
-	_leg_l = _make_limb(skin, Vector3(-0.25, 1.15, 0.0), 0.17, 1.5)
-	_leg_r = _make_limb(skin, Vector3(0.25, 1.15, 0.0), 0.17, 1.5)
-
-
-## A limb hangs below a pivot so rotating the pivot swings it.
-func _make_limb(mat: Material, pivot_pos: Vector3, radius: float, length: float) -> Node3D:
-	var pivot := Node3D.new()
-	pivot.position = pivot_pos
-	_visual.add_child(pivot)
-	var mi := MeshInstance3D.new()
-	var cap := CapsuleMesh.new()
-	cap.radius = radius
-	cap.height = length
-	mi.mesh = cap
-	mi.material_override = mat
-	mi.position = Vector3(0.0, -length * 0.5, 0.0)
-	pivot.add_child(mi)
-	return pivot
+	eye_light.position = Vector3(0.0, 15.0, 45.0)     # skeleton units are centimetres
+	attach.add_child(eye_light)
+	_visual.visible = true
 
 
 func _build_audio() -> void:
