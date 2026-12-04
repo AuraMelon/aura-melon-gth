@@ -20,6 +20,7 @@ func _ready() -> void:
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--seed="):
 			seed_value = int(arg.substr(7))
+	main.enter_level()
 	# Make the monster's random choices repeatable so the test is deterministic.
 	main.monster._rng.seed = seed_value
 	main.monster.reset()

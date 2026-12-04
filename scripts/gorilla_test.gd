@@ -13,6 +13,7 @@ const AIR_R := Vector3(0.3, 1.0, -0.3)
 
 func _ready() -> void:
 	var p = main.player
+	main.enter_level()
 	p.enabled = false          # we drive the physics by hand
 	await get_tree().process_frame
 	_run(p)

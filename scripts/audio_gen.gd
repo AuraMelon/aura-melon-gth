@@ -97,3 +97,78 @@ static func wind() -> AudioStreamWAV:
 		var swell: float = 0.65 + 0.35 * sin(TAU * t / 4.0)
 		out[i] = v * 3.0 * swell
 	return _to_stream(out, true)
+
+
+## Looping fire crackle: soft noise bed plus random pops (4 s).
+static func crackle() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31
+	var n: int = RATE * 4
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var lp: float = 0.0
+	for i in n:
+		lp += (rng.randf_range(-1.0, 1.0) - lp) * 0.12
+		out[i] = lp * 0.18
+	for k in 38:
+		var start: int = rng.randi_range(0, n - 800)
+		var amp: float = rng.randf_range(0.15, 0.7)
+		var len: int = rng.randi_range(60, 400)
+		var decay: float = rng.randf_range(8.0, 30.0)
+		for j in len:
+			var t: float = float(j) / float(RATE)
+			out[start + j] += rng.randf_range(-1.0, 1.0) * amp * exp(-t * decay * 20.0)
+	return _to_stream(out, true)
+
+
+## A short UI beep at the given frequency.
+static func beep(freq: float, seconds: float = 0.18) -> AudioStreamWAV:
+	var n: int = int(RATE * seconds)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in n:
+		var t: float = float(i) / float(RATE)
+		var env: float = minf(t / 0.01, 1.0) * clampf((seconds - t) / 0.06, 0.0, 1.0)
+		out[i] = sin(TAU * freq * t) * env * 0.5 + sin(TAU * freq * 2.0 * t) * env * 0.15
+	return _to_stream(out, false)
+
+
+## Deep rumble for the big door (2.5 s).
+static func rumble() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var n: int = int(RATE * 2.5)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var lp: float = 0.0
+	for i in n:
+		var t: float = float(i) / float(RATE)
+		lp += (rng.randf_range(-1.0, 1.0) - lp) * 0.02
+		var env: float = minf(t / 0.3, 1.0) * clampf((2.5 - t) / 0.6, 0.0, 1.0)
+		out[i] = (lp * 6.0 + sin(TAU * 38.0 * t) * 0.5 + sin(TAU * 55.0 * t) * 0.25) * env * 0.5
+	return _to_stream(out, false)
+
+
+## Dark ambient drone for the lobby (6 s, loops).
+static func drone() -> AudioStreamWAV:
+	var n: int = RATE * 6
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in n:
+		var t: float = float(i) / float(RATE)
+		var v: float = sin(TAU * 55.0 * t) * 0.5 + sin(TAU * 82.5 * t) * 0.25 + sin(TAU * 110.5 * t) * 0.12
+		v *= 0.6 + 0.4 * sin(TAU * t / 6.0)
+		out[i] = v * 0.35
+	return _to_stream(out, true)
+
+
+## A single water drip.
+static func drip() -> AudioStreamWAV:
+	var n: int = int(RATE * 0.35)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in n:
+		var t: float = float(i) / float(RATE)
+		var f: float = 900.0 + 1400.0 * t
+		out[i] = sin(TAU * f * t) * exp(-t * 18.0) * 0.5
+	return _to_stream(out, false)

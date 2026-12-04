@@ -6,6 +6,12 @@ const SAFE_RADIUS := 14.0          # inside this (from the campfire) you are saf
 const MONSTER_KEEP_OUT := 14.3     # the monster can never get closer to the centre than this
 const SPAWN := Vector2(0.0, 6.5)   # (x, z) where the player starts / respawns
 
+# The lobby is a separate room far away from the forest.
+const LOBBY_CENTER := Vector3(0.0, 0.0, 700.0)
+const LOBBY_RADIUS := 13.6
+const LOBBY_SPAWN := Vector2(0.0, 8.5)   # relative to LOBBY_CENTER
+const COUNTDOWN_SECONDS := 5
+
 const WALK_SPEED := 3.0
 const SPRINT_SPEED := 5.2
 const STAMINA_MAX := 6.0           # seconds of sprint

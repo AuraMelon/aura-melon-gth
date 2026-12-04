@@ -90,6 +90,12 @@ jobs:
             grep -q "AUTOTEST PASS" test.log
           done
 
+      - name: Run the lobby flow test (lobby, countdown, level, back)
+        run: |
+          set -o pipefail
+          "$GODOT" --headless --path . --fixed-fps 60 -- --lobbytest | tee ltest.log
+          grep -q "LOBBYTEST PASS" ltest.log
+
       - name: Run the gorilla-movement physics test
         run: |
           set -o pipefail

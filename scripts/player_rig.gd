@@ -10,6 +10,8 @@ const Config = preload("res://scripts/config.gd")
 
 var xr_active: bool = false
 var obstacles = null                 # ObstacleGrid
+var bound_center: Vector2 = Vector2.ZERO
+var bound_radius: float = Config.MAP_RADIUS
 var enabled: bool = true
 var stamina: float = Config.STAMINA_MAX   # desktop sprint only
 var sprinting: bool = false
@@ -400,7 +402,8 @@ func _constrain() -> void:
 	var fixed: Vector2 = p
 	if obstacles != null:
 		fixed = obstacles.resolve(fixed, Config.PLAYER_RADIUS, c.y)
-	if fixed.length() > Config.MAP_RADIUS:
-		fixed = fixed.normalized() * Config.MAP_RADIUS
+	var off: Vector2 = fixed - bound_center
+	if off.length() > bound_radius:
+		fixed = bound_center + off.normalized() * bound_radius
 	if not fixed.is_equal_approx(p):
 		global_position += Vector3(fixed.x - p.x, 0.0, fixed.y - p.y)
