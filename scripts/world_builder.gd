@@ -694,10 +694,10 @@ func _build_generator(root: Node3D) -> Dictionary:
 	holder.add_child(light)
 	var hum := AudioStreamPlayer3D.new()
 	hum.stream = AudioGen.drone()
-	hum.pitch_scale = 1.9
+	hum.pitch_scale = 1.0
 	hum.unit_size = 8.0
 	hum.max_distance = 70.0
-	hum.volume_db = 2.0
+	hum.volume_db = -6.0
 	holder.add_child(hum)
 	return {"holder": holder, "button_pos": Vector3.ZERO, "button_mat": button_mat, "light": light,
 			"hum": hum, "obs": -1, "on": false}

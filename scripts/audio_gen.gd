@@ -165,13 +165,17 @@ static func drone() -> AudioStreamWAV:
 
 ## A single water drip.
 static func drip() -> AudioStreamWAV:
-	var n: int = int(RATE * 0.35)
+	# soft wet "tick" made of low-passed noise - no pitched, beep-like tone
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var n: int = int(RATE * 0.25)
 	var out := PackedFloat32Array()
 	out.resize(n)
+	var lp: float = 0.0
 	for i in n:
 		var t: float = float(i) / float(RATE)
-		var f: float = 900.0 + 1400.0 * t
-		out[i] = sin(TAU * f * t) * exp(-t * 18.0) * 0.5
+		lp += (rng.randf_range(-1.0, 1.0) - lp) * 0.12
+		out[i] = lp * exp(-t * 30.0) * 0.8
 	return _to_stream(out, false)
 
 

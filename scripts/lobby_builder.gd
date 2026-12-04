@@ -483,12 +483,12 @@ func _add_dust() -> void:
 func _add_audio() -> void:
 	_drone = AudioStreamPlayer.new()
 	_drone.stream = AudioGen.drone()
-	_drone.volume_db = -12.0
+	_drone.volume_db = -18.0
 	root.add_child(_drone)
 	_drip = AudioStreamPlayer3D.new()
 	_drip.stream = AudioGen.drip()
 	_drip.unit_size = 8.0
-	_drip.volume_db = -2.0
+	_drip.volume_db = -8.0
 	root.add_child(_drip)
 	beep_player = AudioStreamPlayer.new()
 	beep_player.volume_db = -3.0
