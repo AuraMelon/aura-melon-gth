@@ -106,6 +106,12 @@ jobs:
           "$GODOT" --headless --path . --fixed-fps 72 -- --gorillatest | tee gtest.log
           grep -q "GORILLATEST PASS" gtest.log
 
+      - name: Run the generators / vent / level 2 test
+        run: |
+          set -o pipefail
+          "$GODOT" --headless --path . --fixed-fps 60 -- --objtest | tee otest.log
+          grep -q "OBJTEST PASS" otest.log
+
       - name: Export the APK
         run: |
           mkdir -p build

@@ -7,6 +7,7 @@ const ObstacleGrid = preload("res://scripts/obstacle_grid.gd")
 const TextureGen = preload("res://scripts/texture_gen.gd")
 const MeshGen = preload("res://scripts/mesh_gen.gd")
 const Campfire = preload("res://scripts/campfire.gd")
+const AudioGen = preload("res://scripts/audio_gen.gd")
 
 var obstacles = ObstacleGrid.new()
 var environment: Environment = null
@@ -15,6 +16,18 @@ var fire_light: OmniLight3D = null          # kept for older callers
 var landmarks: Array = []                   # each: {"pos": Vector2, "color": Color, "label": String}
 var exit_button_pos: Vector3 = Vector3.ZERO
 var exit_button_visual: Node3D = null
+
+# Objectives: switch on every generator to open the vent.
+var generators: Array = []     # {holder, button_pos, button_mat, light, beam, hum, obs, on}
+var vent_pos: Vector2 = Vector2.ZERO
+var vent_open: bool = false
+var _vent_holder: Node3D = null
+var _vent_cover: Node3D = null
+var _vent_light: OmniLight3D = null
+var _vent_beam: MeshInstance3D = null
+var _vent_sound: AudioStreamPlayer3D = null
+var _count_label: Label3D = null
+var _obj_rng := RandomNumberGenerator.new()
 
 var _rng := RandomNumberGenerator.new()
 var _glow_tex: ImageTexture
@@ -44,6 +57,7 @@ func build(root: Node3D) -> void:
 	_add_rocks(root)
 	_add_grass(root)
 	_add_fireflies(root)
+	_add_objectives(root)
 
 
 func apply_level_environment() -> void:
@@ -319,9 +333,9 @@ func _add_sign(root: Node3D) -> void:
 	_mesh(holder, board, _wood_mat, Vector3(0.0, 2.2, 0.0))
 
 	var text := Label3D.new()
-	text.text = "SAFE ZONE\n\nleave the ring\nand it hunts you"
+	text.text = "SAFE ZONE"
 	text.pixel_size = 0.0075
-	text.font_size = 40
+	text.font_size = 56
 	text.outline_size = 4
 	text.modulate = Color(0.95, 0.9, 0.75)
 	text.outline_modulate = Color(0.05, 0.03, 0.02)
@@ -621,3 +635,239 @@ func _add_multimesh_mat(root: Node3D, mesh: Mesh, xf: Array, col: PackedColorArr
 		inst.material_override = mat
 	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(inst)
+
+
+# --------------------------------------------------------------- objectives
+
+func _beam_mat(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.albedo_color = Color(c.r, c.g, c.b, 0.28)
+	m.disable_fog = true
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return m
+
+
+func _add_objectives(root: Node3D) -> void:
+	for i in Config.GENERATOR_COUNT:
+		generators.append(_build_generator(root))
+	_build_vent(root)
+	_add_objective_sign(root)
+	reset_objectives()
+
+
+func _build_generator(root: Node3D) -> Dictionary:
+	var holder := Node3D.new()
+	root.add_child(holder)
+	var paint: StandardMaterial3D = _mat(Color(0.55, 0.4, 0.07), 0.55)
+	var steel: StandardMaterial3D = _mat(Color(0.14, 0.15, 0.16), 0.45)
+	steel.metallic = 0.7
+	var box := BoxMesh.new()
+	box.size = Vector3(1.7, 0.9, 0.85)
+	_mesh(holder, box, paint, Vector3(0.0, 0.62, 0.0))
+	var skid := BoxMesh.new()
+	skid.size = Vector3(1.9, 0.12, 1.05)
+	_mesh(holder, skid, steel, Vector3(0.0, 0.08, 0.0))
+	var tank := _cylinder(0.26, 0.26, 1.3, 14)
+	var tank_mi := _mesh(holder, tank, steel, Vector3(0.0, 1.28, -0.12))
+	tank_mi.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+	_mesh(holder, _cylinder(0.06, 0.06, 0.8, 8), steel, Vector3(-0.62, 1.4, 0.22))
+	var panel := BoxMesh.new()
+	panel.size = Vector3(0.62, 0.4, 0.1)
+	_mesh(holder, panel, steel, Vector3(0.4, 0.78, 0.45))
+	var button_mat: StandardMaterial3D = _glow(Color(1.0, 0.15, 0.1), true)
+	var button := _mesh(holder, _cylinder(0.1, 0.1, 0.06, 14), button_mat, Vector3(0.4, 0.78, 0.52))
+	button.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	var beam := _mesh(holder, _cylinder(0.12, 0.12, 60.0, 8), _beam_mat(Color(1.0, 0.2, 0.15)), Vector3(0.0, 30.0, 0.0))
+	var light := OmniLight3D.new()
+	light.omni_range = 9.0
+	light.light_color = Color(1.0, 0.25, 0.15)
+	light.light_energy = 0.5
+	light.shadow_enabled = false
+	light.position = Vector3(0.0, 1.8, 0.9)
+	holder.add_child(light)
+	var hum := AudioStreamPlayer3D.new()
+	hum.stream = AudioGen.drone()
+	hum.pitch_scale = 1.9
+	hum.unit_size = 8.0
+	hum.max_distance = 70.0
+	hum.volume_db = 2.0
+	holder.add_child(hum)
+	return {"holder": holder, "button_pos": Vector3.ZERO, "button_mat": button_mat, "light": light,
+			"beam": beam, "hum": hum, "obs": -1, "on": false}
+
+
+func _build_vent(root: Node3D) -> void:
+	_vent_holder = Node3D.new()
+	root.add_child(_vent_holder)
+	var steel: StandardMaterial3D = _mat(Color(0.17, 0.18, 0.2), 0.5)
+	steel.metallic = 0.7
+	var conc: StandardMaterial3D = _mat(Color(0.25, 0.25, 0.26), 0.95)
+	# Frame around the opening
+	for side in [Vector2(0, -1.15), Vector2(0, 1.15), Vector2(-1.15, 0), Vector2(1.15, 0)]:
+		var b := BoxMesh.new()
+		b.size = Vector3(0.3 if side.x != 0.0 else 2.6, 0.18, 0.3 if side.y != 0.0 else 2.6)
+		_mesh(_vent_holder, b, conc, Vector3(side.x, 0.09, side.y))
+	var hole := BoxMesh.new()
+	hole.size = Vector3(2.0, 0.05, 2.0)
+	_mesh(_vent_holder, hole, _glow(Color(0.0, 0.0, 0.0), true), Vector3(0.0, 0.04, 0.0))
+	_vent_cover = Node3D.new()
+	_vent_cover.position = Vector3(0.0, 0.14, 0.0)
+	_vent_holder.add_child(_vent_cover)
+	var bar := BoxMesh.new()
+	bar.size = Vector3(2.1, 0.06, 0.1)
+	for k in 7:
+		_mesh(_vent_cover, bar, steel, Vector3(0.0, 0.0, -0.9 + float(k) * 0.3))
+	var rib := BoxMesh.new()
+	rib.size = Vector3(0.1, 0.07, 2.1)
+	_mesh(_vent_cover, rib, steel, Vector3(-0.9, 0.0, 0.0))
+	_mesh(_vent_cover, rib, steel, Vector3(0.9, 0.0, 0.0))
+	_mesh(_vent_cover, rib, steel, Vector3(0.0, 0.0, 0.0))
+	_vent_light = OmniLight3D.new()
+	_vent_light.omni_range = 12.0
+	_vent_light.light_color = Color(0.5, 0.8, 1.0)
+	_vent_light.light_energy = 0.0
+	_vent_light.shadow_enabled = false
+	_vent_light.position = Vector3(0.0, 1.2, 0.0)
+	_vent_holder.add_child(_vent_light)
+	_vent_beam = _mesh(_vent_holder, _cylinder(0.9, 0.9, 70.0, 12), _beam_mat(Color(0.5, 0.8, 1.0)), Vector3(0.0, 35.0, 0.0))
+	(_vent_beam.material_override as StandardMaterial3D).albedo_color = Color(0.5, 0.8, 1.0, 0.45)
+	_vent_beam.visible = false
+	_vent_sound = AudioStreamPlayer3D.new()
+	_vent_sound.stream = AudioGen.rumble()
+	_vent_sound.unit_size = 25.0
+	_vent_sound.max_distance = 160.0
+	_vent_sound.volume_db = 6.0
+	_vent_holder.add_child(_vent_sound)
+
+
+func _add_objective_sign(root: Node3D) -> void:
+	var sign_pos := Vector3(3.0, 0.0, -3.6)
+	var yaw: float = atan2(Config.SPAWN.x - sign_pos.x, Config.SPAWN.y - sign_pos.z)
+	var holder := Node3D.new()
+	holder.position = sign_pos
+	holder.rotation.y = yaw
+	root.add_child(holder)
+	var post := BoxMesh.new()
+	post.size = Vector3(0.14, 2.4, 0.14)
+	_mesh(holder, post, _wood_mat, Vector3(0.0, 1.2, 0.0))
+	var board := BoxMesh.new()
+	board.size = Vector3(2.6, 1.2, 0.1)
+	_mesh(holder, board, _wood_mat, Vector3(0.0, 2.0, 0.0))
+	_count_label = Label3D.new()
+	_count_label.pixel_size = 0.0075
+	_count_label.font_size = 64
+	_count_label.outline_size = 4
+	_count_label.modulate = Color(0.95, 0.9, 0.75)
+	_count_label.outline_modulate = Color(0.05, 0.03, 0.02)
+	_count_label.position = Vector3(0.0, 2.0, 0.07)
+	holder.add_child(_count_label)
+	obstacles.add(Vector2(sign_pos.x, sign_pos.z), 0.3, 2.4)
+
+
+func generators_on() -> int:
+	var n: int = 0
+	for g: Dictionary in generators:
+		if g["on"]:
+			n += 1
+	return n
+
+
+func _update_count_label() -> void:
+	if _count_label == null:
+		return
+	if vent_open:
+		_count_label.text = "VENT OPEN"
+	else:
+		_count_label.text = "GENERATORS\n%d / %d" % [generators_on(), generators.size()]
+
+
+## Finds a spot with no trees or rocks nearby.
+func _find_site(angle: float, spread: float, rmin: float, rmax: float, clear: float, avoid: Array, avoid_dist: float) -> Vector2:
+	var best := Vector2(cos(angle), sin(angle)) * (rmin + rmax) * 0.5
+	for attempt in 120:
+		var a: float = angle + _obj_rng.randf_range(-spread, spread)
+		var r: float = _obj_rng.randf_range(rmin, rmax)
+		var p := Vector2(cos(a), sin(a)) * r
+		var ok: bool = obstacles.resolve(p, clear, 0.0).distance_to(p) < 0.01
+		for q: Vector2 in avoid:
+			if q.distance_to(p) < avoid_dist:
+				ok = false
+		if ok:
+			return p
+		best = p
+	return best
+
+
+## New random layout and everything switched off. Called at the start of each run.
+func reset_objectives() -> void:
+	_obj_rng.randomize()
+	for g: Dictionary in generators:
+		obstacles.disable(int(g["obs"]))
+		g["obs"] = -1
+	var placed: Array[Vector2] = []
+	var base: float = _obj_rng.randf() * TAU
+	for i in generators.size():
+		var g: Dictionary = generators[i]
+		var p: Vector2 = _find_site(base + TAU * float(i) / float(generators.size()), 0.5, 42.0, 95.0, 2.6, placed, 40.0)
+		placed.append(p)
+		var holder: Node3D = g["holder"]
+		holder.position = Vector3(p.x, 0.0, p.y)
+		holder.rotation = Vector3(0.0, atan2(-p.x, -p.y), 0.0)
+		g["button_pos"] = holder.global_transform * Vector3(0.4, 0.78, 0.56)
+		g["obs"] = obstacles.add(p, 1.0, 1.4)
+		g["on"] = false
+		_set_generator_look(g, false)
+	vent_pos = _find_site(_obj_rng.randf() * TAU, PI, 40.0, 100.0, 3.2, placed, 32.0)
+	_vent_holder.position = Vector3(vent_pos.x, 0.0, vent_pos.y)
+	_vent_holder.rotation = Vector3.ZERO
+	_vent_cover.position = Vector3(0.0, 0.14, 0.0)
+	_vent_light.light_energy = 0.0
+	_vent_beam.visible = false
+	vent_open = false
+	_update_count_label()
+
+
+func _set_generator_look(g: Dictionary, on: bool) -> void:
+	var mat: StandardMaterial3D = g["button_mat"]
+	var beam: MeshInstance3D = g["beam"]
+	var light: OmniLight3D = g["light"]
+	var hum: AudioStreamPlayer3D = g["hum"]
+	var c: Color = Color(0.3, 1.0, 0.4) if on else Color(1.0, 0.15, 0.1)
+	mat.albedo_color = c
+	(beam.material_override as StandardMaterial3D).albedo_color = Color(c.r, c.g, c.b, 0.28)
+	light.light_color = Color(0.8, 1.0, 0.6) if on else c
+	light.light_energy = 1.8 if on else 0.5
+	if on:
+		if not hum.playing:
+			hum.play()
+	else:
+		hum.stop()
+
+
+## Turns generator i on. Returns true if it was off before.
+func switch_on(i: int) -> bool:
+	var g: Dictionary = generators[i]
+	if g["on"]:
+		return false
+	g["on"] = true
+	_set_generator_look(g, true)
+	if generators_on() >= generators.size():
+		open_vent()
+	_update_count_label()
+	return true
+
+
+func open_vent() -> void:
+	if vent_open:
+		return
+	vent_open = true
+	_vent_beam.visible = true
+	_vent_sound.play()
+	var tw: Tween = _vent_holder.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(_vent_cover, "position:x", 2.4, 2.2)
+	tw.tween_property(_vent_light, "light_energy", 2.2, 2.2)
+	_update_count_label()

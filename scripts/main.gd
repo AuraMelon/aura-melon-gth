@@ -2,13 +2,16 @@ extends Node3D
 ## Monster Escape VR - game controller.
 ## Flow:  LOBBY -> (punch START) -> COUNTDOWN -> PLAYING -> (punch LEAVE LEVEL) -> LOBBY
 ## Rules inside the level:
+##   Level 1 (forest): switch on the 3 generators -> the vent opens -> drop in.
+##   Level 2 (halls): cross the dark hall to the EXIT door.
 ##   - inside the safe zone you can't be caught
-##   - step outside and the monster hunts you
-##   - if it catches you, you wake up back at the campfire
+##   - the monster only hunts you once you come inside its radius
+##   - if it catches you, you wake up back at the start of the level
 
 const Config = preload("res://scripts/config.gd")
 const WorldBuilder = preload("res://scripts/world_builder.gd")
 const LobbyBuilder = preload("res://scripts/lobby_builder.gd")
+const Level2Builder = preload("res://scripts/level2_builder.gd")
 const PlayerRig = preload("res://scripts/player_rig.gd")
 const Monster = preload("res://scripts/monster.gd")
 const AudioGen = preload("res://scripts/audio_gen.gd")
@@ -22,6 +25,8 @@ var phase: int = Phase.LOBBY
 var level_root: Node3D
 var world = null
 var lobby = null
+var level2 = null
+var level_num: int = 1
 var player = null
 var monster = null
 
@@ -56,6 +61,8 @@ func _ready() -> void:
 
 	lobby = LobbyBuilder.new()
 	lobby.build(self)
+	level2 = Level2Builder.new()
+	level2.build(self)
 
 	player = PlayerRig.new()
 	player.xr_active = xr_active
@@ -63,7 +70,7 @@ func _ready() -> void:
 
 	monster = Monster.new()
 	monster.obstacles = world.obstacles
-	level_root.add_child(monster)
+	add_child(monster)
 	monster.chase_started.connect(_on_chase_started)
 	monster.gave_up.connect(_on_gave_up)
 	monster.caught_player.connect(_on_caught)
@@ -87,6 +94,10 @@ func _ready() -> void:
 		var ltest = load("res://scripts/lobby_test.gd").new()
 		ltest.main = self
 		add_child(ltest)
+	if "--objtest" in args:
+		var otest = load("res://scripts/objective_test.gd").new()
+		otest.main = self
+		add_child(otest)
 	for a: String in args:
 		if a.begins_with("--shots="):
 			var shots = load("res://scripts/devshots.gd").new()
@@ -178,12 +189,24 @@ func _env_lobby() -> void:
 	e.fog_density = 0.03
 
 
+func _env_level2() -> void:
+	var e: Environment = world.environment
+	e.background_color = Color(0.015, 0.015, 0.02)
+	e.ambient_light_color = Color(0.5, 0.52, 0.58)
+	e.ambient_light_energy = 1.4
+	e.fog_light_color = Color(0.05, 0.05, 0.06)
+	e.fog_density = 0.016
+
+
 # --------------------------------------------------------------- scene flow
 
 func enter_lobby() -> void:
 	phase = Phase.LOBBY
+	level_num = 1
 	is_caught = false
 	level_root.visible = false
+	level2.set_active(false)
+	monster.visible = false
 	monster.process_mode = Node.PROCESS_MODE_DISABLED
 	lobby.set_active(true)
 	lobby.press_button_visual(false)
@@ -204,9 +227,15 @@ func enter_lobby() -> void:
 
 func enter_level() -> void:
 	phase = Phase.PLAYING
+	level_num = 1
 	is_caught = false
 	player_safe = true
 	level_root.visible = true
+	level2.set_active(false)
+	world.reset_objectives()
+	monster.configure(Vector2.ZERO, Config.MAP_RADIUS, Config.MONSTER_KEEP_OUT, Vector2(60.0, 95.0), Vector2(35.0, 100.0))
+	monster.obstacles = world.obstacles
+	monster.visible = true
 	monster.process_mode = Node.PROCESS_MODE_INHERIT
 	lobby.set_active(false)
 	world.apply_level_environment()
@@ -224,10 +253,39 @@ func enter_level() -> void:
 	_save_stats()
 
 
+func enter_level2() -> void:
+	phase = Phase.PLAYING
+	level_num = 2
+	is_caught = false
+	player_safe = true
+	level_root.visible = false
+	lobby.set_active(false)
+	level2.set_active(true)
+	level2.randomize_exit()
+	_env_level2()
+	_wind.stop()
+	_heartbeat.volume_db = -80.0
+	monster.configure(level2.center2, Config.LEVEL2_RADIUS - 1.0, Config.LEVEL2_KEEP_OUT, Vector2(24.0, 44.0), Vector2(12.0, 52.0))
+	monster.obstacles = level2.obstacles
+	monster.visible = true
+	monster.process_mode = Node.PROCESS_MODE_INHERIT
+	player.obstacles = level2.obstacles
+	player.bound_center = level2.center2
+	player.bound_radius = Config.LEVEL2_RADIUS
+	player.enabled = true
+	player.reset_motion()
+	player.rotation = Vector3.ZERO
+	player.teleport_to(level2.spawn_world())
+	monster.reset()
+
+
 ## Used by the developer screenshot tool.
 func dev_show(mode: String) -> void:
 	if mode == "lobby":
 		enter_lobby()
+	elif mode == "level2":
+		enter_level()
+		enter_level2()
 	else:
 		enter_level()
 
@@ -254,6 +312,25 @@ func leave_level() -> void:
 	tw.tween_callback(func() -> void: _fade_quad.visible = false)
 
 
+func _enter_vent() -> void:
+	if phase != Phase.PLAYING:
+		return
+	phase = Phase.TRANSITION
+	player.enabled = false
+	var tw: Tween = _fade_to(1.0, 0.8)
+	tw.tween_callback(enter_level2)
+	tw.tween_property(_fade_mat, "albedo_color:a", 0.0, 1.0)
+	tw.tween_callback(func() -> void: _fade_quad.visible = false)
+
+
+func _finish_level2() -> void:
+	if phase != Phase.PLAYING:
+		return
+	stats["escapes"] += 1
+	_save_stats()
+	leave_level()
+
+
 func _begin_launch() -> void:
 	phase = Phase.TRANSITION
 	player.enabled = false
@@ -265,6 +342,12 @@ func _begin_launch() -> void:
 
 ## Called every frame with the world positions of both fists.
 func check_buttons(hands: Array) -> void:
+	# Generators: punch the button once to switch it on.
+	if phase == Phase.PLAYING and level_num == 1 and not is_caught:
+		for h: Vector3 in hands:
+			for i in world.generators.size():
+				if h.distance_to(world.generators[i]["button_pos"]) < 0.25:
+					world.switch_on(i)
 	if _press_cooldown > 0.0:
 		return
 	for h: Vector3 in hands:
@@ -272,10 +355,12 @@ func check_buttons(hands: Array) -> void:
 			_press_cooldown = 1.0
 			start_countdown()
 			return
-		if phase == Phase.PLAYING and not is_caught and h.distance_to(world.exit_button_pos) < 0.22:
-			_press_cooldown = 1.0
-			leave_level()
-			return
+		if phase == Phase.PLAYING and not is_caught:
+			var leave_pos: Vector3 = world.exit_button_pos if level_num == 1 else level2.leave_button_pos
+			if h.distance_to(leave_pos) < 0.22:
+				_press_cooldown = 1.0
+				leave_level()
+				return
 
 
 # ------------------------------------------------------------------ game loop
@@ -288,6 +373,7 @@ func _process(delta: float) -> void:
 	if phase == Phase.COUNTDOWN:
 		_run_countdown(delta)
 	lobby.update(delta, phase == Phase.COUNTDOWN)
+	level2.update(delta)
 
 	var head: Vector2 = player.head_pos2()
 	if phase == Phase.PLAYING:
@@ -310,9 +396,19 @@ func _run_countdown(delta: float) -> void:
 
 
 func _run_level(delta: float, head: Vector2) -> void:
-	var dist_center: float = head.length()
-	player_safe = dist_center < Config.SAFE_RADIUS
+	var center: Vector2 = Vector2.ZERO if level_num == 1 else level2.center2
+	var safe_r: float = Config.SAFE_RADIUS if level_num == 1 else Config.LEVEL2_SAFE_RADIUS
+	var dist_center: float = head.distance_to(center)
+	player_safe = dist_center < safe_r
 	best_distance = maxf(best_distance, dist_center)
+
+	if not is_caught:
+		if level_num == 1 and world.vent_open and head.distance_to(world.vent_pos) < 1.0 and player.camera.global_position.y < 2.4:
+			_enter_vent()
+			return
+		if level_num == 2 and head.distance_to(level2.exit_pos) < 2.4:
+			_finish_level2()
+			return
 
 	if not is_caught:
 		monster.update_ai(delta, head, player_safe)
@@ -362,7 +458,7 @@ func _respawn() -> void:
 	if phase != Phase.PLAYING:
 		return
 	player.reset_motion()
-	player.teleport_to(Config.SPAWN)
+	player.teleport_to(Config.SPAWN if level_num == 1 else level2.spawn_world())
 	player.stamina = Config.STAMINA_MAX
 	monster.reset()
 	player_safe = true

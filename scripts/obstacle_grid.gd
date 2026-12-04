@@ -10,7 +10,7 @@ var _rad: PackedFloat32Array = PackedFloat32Array()
 var _hgt: PackedFloat32Array = PackedFloat32Array()
 
 
-func add(p: Vector2, r: float, h: float = 100.0) -> void:
+func add(p: Vector2, r: float, h: float = 100.0) -> int:
 	var idx: int = _pos.size()
 	_pos.append(p)
 	_rad.append(r)
@@ -20,6 +20,14 @@ func add(p: Vector2, r: float, h: float = 100.0) -> void:
 		_cells[key] = []
 	var arr: Array = _cells[key]
 	arr.append(idx)
+	return idx
+
+
+## Switches an obstacle off (it can't be removed from the hash, so it just stops mattering).
+func disable(idx: int) -> void:
+	if idx >= 0 and idx < _pos.size():
+		_hgt[idx] = -1000.0
+		_rad[idx] = 0.0
 
 
 func count() -> int:
@@ -67,6 +75,8 @@ func avoidance(p: Vector2, dir: Vector2, look: float) -> Vector2:
 				continue
 			var arr: Array = _cells[kk]
 			for idx: int in arr:
+				if _hgt[idx] < -500.0:
+					continue
 				var to_o: Vector2 = _pos[idx] - p
 				var dist: float = to_o.length()
 				var reach: float = _rad[idx] + look

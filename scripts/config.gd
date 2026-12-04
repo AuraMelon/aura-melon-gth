@@ -38,6 +38,15 @@ const MONSTER_RAMP_SECONDS := 40.0
 const MONSTER_WINDUP := 1.6
 const MONSTER_RADIUS := 0.5
 const CATCH_DISTANCE := 1.0
+const MONSTER_DETECT_RADIUS := 22.0   # it only notices you inside this distance
+const MONSTER_LOSE_RADIUS := 45.0     # get this far away and it loses you
+
+# Objectives (level 1) and the second level
+const GENERATOR_COUNT := 3
+const LEVEL2_CENTER := Vector3(0.0, 0.0, -700.0)
+const LEVEL2_RADIUS := 58.0
+const LEVEL2_SAFE_RADIUS := 6.5
+const LEVEL2_KEEP_OUT := 6.8
 
 const FOG_COLOR := Color(0.03, 0.04, 0.06)
 const SAFE_COLOR := Color(0.25, 1.0, 0.5)

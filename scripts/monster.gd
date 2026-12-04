@@ -1,7 +1,8 @@
 extends Node3D
-## The monster. It lurks in the forest while you are in the safe zone, and the moment
-## you step outside it winds up with a roar and hunts you, getting faster the longer
-## the chase lasts. It can never enter the safe zone.
+## The monster. It prowls the level. It only notices you when you come inside its
+## detection radius (and you are outside the safe zone); then it roars and hunts you,
+## getting faster the longer the chase lasts. Get far enough away, or back to safety,
+## and it loses you. It can never enter the safe zone.
 
 const Config = preload("res://scripts/config.gd")
 const AudioGen = preload("res://scripts/audio_gen.gd")
@@ -17,6 +18,13 @@ var pos2: Vector2 = Vector2.ZERO          # (world x, world z)
 var obstacles = null                      # ObstacleGrid
 var chase_time: float = 0.0
 var current_speed: float = 0.0
+
+# Where this monster lives (set per level with configure()).
+var center: Vector2 = Vector2.ZERO
+var map_radius: float = Config.MAP_RADIUS
+var keep_out: float = Config.MONSTER_KEEP_OUT
+var spawn_range: Vector2 = Vector2(60.0, 95.0)
+var wander_range: Vector2 = Vector2(35.0, 100.0)
 
 var _rng := RandomNumberGenerator.new()
 var _target: Vector2 = Vector2.ZERO
@@ -59,10 +67,18 @@ func state_name() -> String:
 			return "retreating"
 
 
+func configure(c: Vector2, radius: float, keep: float, spawn_r: Vector2, wander_r: Vector2) -> void:
+	center = c
+	map_radius = radius
+	keep_out = keep
+	spawn_range = spawn_r
+	wander_range = wander_r
+
+
 func reset() -> void:
 	var a: float = _rng.randf() * TAU
-	var r: float = _rng.randf_range(60.0, 95.0)
-	pos2 = Vector2(cos(a), sin(a)) * r
+	var r: float = _rng.randf_range(spawn_range.x, spawn_range.y)
+	pos2 = center + Vector2(cos(a), sin(a)) * r
 	_last_pos = pos2
 	state = State.LURK
 	chase_time = 0.0
@@ -75,6 +91,8 @@ func reset() -> void:
 ## Called every frame by the game. player2 is the player's head on the ground plane.
 func update_ai(delta: float, player2: Vector2, player_safe: bool) -> void:
 	_moving = false
+	var dist_to_player: float = pos2.distance_to(player2)
+	var spotted: bool = (not player_safe) and dist_to_player < Config.MONSTER_DETECT_RADIUS
 	match state:
 		State.LURK:
 			current_speed = Config.MONSTER_WANDER_SPEED
@@ -82,7 +100,7 @@ func update_ai(delta: float, player2: Vector2, player_safe: bool) -> void:
 			if pos2.distance_to(_target) < 2.5 or _timer <= 0.0:
 				_pick_wander_target()
 			_move_toward(_target, current_speed, delta, true)
-			if not player_safe:
+			if spotted:
 				state = State.WINDUP
 				_timer = Config.MONSTER_WINDUP
 				_roar_player.play()
@@ -90,7 +108,7 @@ func update_ai(delta: float, player2: Vector2, player_safe: bool) -> void:
 		State.WINDUP:
 			_face(player2 - pos2, delta)
 			_timer -= delta
-			if player_safe:
+			if player_safe or dist_to_player > Config.MONSTER_DETECT_RADIUS * 1.6:
 				state = State.LURK
 				_pick_wander_target()
 			elif _timer <= 0.0:
@@ -102,6 +120,12 @@ func update_ai(delta: float, player2: Vector2, player_safe: bool) -> void:
 			if player_safe:
 				state = State.RETREAT
 				_timer = 8.0
+				_target = _away_point()
+				gave_up.emit()
+			elif dist_to_player > Config.MONSTER_LOSE_RADIUS:
+				# The player got far enough away: it loses the trail.
+				state = State.RETREAT
+				_timer = 6.0
 				_target = _away_point()
 				gave_up.emit()
 			else:
@@ -119,8 +143,8 @@ func update_ai(delta: float, player2: Vector2, player_safe: bool) -> void:
 			if pos2.distance_to(_target) < 3.0 or _timer <= 0.0:
 				state = State.LURK
 				_pick_wander_target()
-			elif not player_safe:
-				# Player came back out while we were retreating: hunt again.
+			elif spotted:
+				# Player came back into range while we were retreating: hunt again.
 				state = State.WINDUP
 				_timer = Config.MONSTER_WINDUP * 0.5
 				chase_started.emit()
@@ -131,18 +155,19 @@ func update_ai(delta: float, player2: Vector2, player_safe: bool) -> void:
 
 func _pick_wander_target() -> void:
 	var a: float = _rng.randf() * TAU
-	var r: float = _rng.randf_range(35.0, 100.0)
-	_target = Vector2(cos(a), sin(a)) * r
+	var r: float = _rng.randf_range(wander_range.x, wander_range.y)
+	_target = center + Vector2(cos(a), sin(a)) * r
 	_timer = 10.0
 
 
 func _away_point() -> Vector2:
-	var dir: Vector2 = pos2.normalized()
+	var off: Vector2 = pos2 - center
+	var dir: Vector2 = off.normalized()
 	if dir.length() < 0.01:
 		dir = Vector2.RIGHT
-	var r: float = minf(pos2.length() + 40.0, 100.0)
-	r = maxf(r, 60.0)
-	return dir.rotated(_rng.randf_range(-0.6, 0.6)) * r
+	var r: float = minf(off.length() + 0.4 * map_radius, wander_range.y)
+	r = maxf(r, wander_range.x)
+	return center + dir.rotated(_rng.randf_range(-0.6, 0.6)) * r
 
 
 func _face(dir: Vector2, delta: float) -> void:
@@ -169,8 +194,8 @@ func _move_toward(target: Vector2, speed: float, delta: float, avoid: bool) -> v
 	if obstacles != null:
 		new_pos = obstacles.resolve(new_pos, Config.MONSTER_RADIUS)
 	new_pos = _keep_out_of_safe_zone(new_pos)
-	if new_pos.length() > Config.MAP_RADIUS:
-		new_pos = new_pos.normalized() * Config.MAP_RADIUS
+	if (new_pos - center).length() > map_radius:
+		new_pos = center + (new_pos - center).normalized() * map_radius
 	_face(dir, delta)
 	_walked(pos2.distance_to(new_pos))
 	pos2 = new_pos
@@ -178,11 +203,12 @@ func _move_toward(target: Vector2, speed: float, delta: float, avoid: bool) -> v
 
 
 func _keep_out_of_safe_zone(p: Vector2) -> Vector2:
-	var l: float = p.length()
-	if l < Config.MONSTER_KEEP_OUT:
+	var off: Vector2 = p - center
+	var l: float = off.length()
+	if l < keep_out:
 		if l < 0.001:
-			return Vector2(Config.MONSTER_KEEP_OUT, 0.0)
-		return p / l * Config.MONSTER_KEEP_OUT
+			return center + Vector2(keep_out, 0.0)
+		return center + off / l * keep_out
 	return p
 
 

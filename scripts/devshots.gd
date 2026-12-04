@@ -23,6 +23,26 @@ func _ready() -> void:
 			main.dev_show(str(v.get("mode", "level")))
 		var pos := Vector3(v["pos"][0], v["pos"][1], v["pos"][2])
 		var target := Vector3(v["target"][0], v["target"][1], v["target"][2])
+		if v.has("at"):
+			# Positions are relative to an object: gen0/gen1/gen2, vent, exit.
+			var at: String = str(v["at"])
+			var base := Vector3.ZERO
+			var yaw: float = 0.0
+			if at.begins_with("gen"):
+				var h: Node3D = main.world.generators[int(at.substr(3))]["holder"]
+				base = h.position
+				yaw = h.rotation.y
+			elif at == "vent":
+				base = Vector3(main.world.vent_pos.x, 0.0, main.world.vent_pos.y)
+			elif at == "exit":
+				base = main.level2._exit_holder.position
+				yaw = main.level2._exit_holder.rotation.y
+			var rot := Basis(Vector3.UP, yaw)
+			pos = main.level2.root.position * (1.0 if at == "exit" else 0.0) + base + rot * pos
+			target = main.level2.root.position * (1.0 if at == "exit" else 0.0) + base + rot * target
+		if v.has("gens_on"):
+			for gi in int(v["gens_on"]):
+				main.world.switch_on(gi)
 		main.player.global_position = pos - Vector3(0.0, 1.7, 0.0)
 		var d: Vector3 = target - pos
 		main.player.rotation.y = atan2(-d.x, -d.z)
