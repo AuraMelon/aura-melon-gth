@@ -64,11 +64,11 @@ func build(root: Node3D) -> void:
 func apply_level_environment() -> void:
 	if environment == null:
 		return
-	environment.background_color = Color(0.015, 0.025, 0.05)
-	environment.ambient_light_color = Color(0.28, 0.36, 0.55)
-	environment.ambient_light_energy = 0.55
-	environment.fog_light_color = Color(0.07, 0.09, 0.14)
-	environment.fog_density = 0.019
+	environment.background_color = Color(0.006, 0.01, 0.022)
+	environment.ambient_light_color = Color(0.2, 0.26, 0.42)
+	environment.ambient_light_energy = 0.2
+	environment.fog_light_color = Color(0.025, 0.032, 0.05)
+	environment.fog_density = 0.026
 
 
 # --------------------------------------------------------------- materials
@@ -170,7 +170,7 @@ func _add_environment(root: Node3D) -> void:
 
 	var moon_light := DirectionalLight3D.new()
 	moon_light.light_color = Color(0.5, 0.62, 1.0)
-	moon_light.light_energy = 0.45
+	moon_light.light_energy = 0.16
 	moon_light.shadow_enabled = false
 	moon_light.rotation_degrees = Vector3(-48.0, 28.0, 0.0)
 	root.add_child(moon_light)
@@ -683,7 +683,7 @@ func _build_generator(root: Node3D) -> Dictionary:
 	panel.size = Vector3(0.62, 0.4, 0.1)
 	_mesh(holder, panel, steel, Vector3(0.4, 0.78, 0.45))
 	var button_mat: StandardMaterial3D = _glow(Color(1.0, 0.15, 0.1), true)
-	var button := _mesh(holder, _cylinder(0.1, 0.1, 0.06, 14), button_mat, Vector3(0.4, 0.78, 0.52))
+	var button := _mesh(holder, _cylinder(0.14, 0.14, 0.06, 14), button_mat, Vector3(0.4, 0.78, 0.52))
 	button.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 	var light := OmniLight3D.new()
 	light.omni_range = 9.0
@@ -823,7 +823,7 @@ func reset_objectives() -> void:
 		holder.position = Vector3(p.x, 0.0, p.y)
 		holder.rotation = Vector3(0.0, atan2(-p.x, -p.y), 0.0)
 		g["button_pos"] = holder.global_transform * Vector3(0.4, 0.78, 0.56)
-		g["obs"] = obstacles.add(p, 1.0, 1.4)
+		g["obs"] = obstacles.add(p, 0.55, 1.4)
 		g["on"] = false
 		_set_generator_look(g, false)
 	vent_pos = _find_site(_obj_rng.randf() * TAU, PI, 60.0, Config.MAP_RADIUS - 15.0, 3.2, placed, 50.0)

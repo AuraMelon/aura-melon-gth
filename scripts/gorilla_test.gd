@@ -136,9 +136,9 @@ func _run(p) -> void:
 	p._drop = 0.65
 	p.reset_motion()
 	_check(is_equal_approx(p.global_position.y, -p._drop), "VR rig rests %.2f m below the ground plane" % p._drop)
-	_step_real(p, Vector3(-0.2, 0.9, -0.1), Vector3(0.2, 0.9, -0.1), 5)
+	_step_real(p, Vector3(-0.2, p._drop + 0.35, -0.1), Vector3(0.2, p._drop + 0.35, -0.1), 5)
 	_check(not p.pinned[0] and not p.pinned[1], "VR: hands hanging at the hips don't touch the ground")
-	_step_real(p, Vector3(-0.2, p._drop + 0.05, -0.3), Vector3(0.2, 0.9, -0.1))
+	_step_real(p, Vector3(-0.2, p._drop + 0.05, -0.3), Vector3(0.2, p._drop + 0.35, -0.1))
 	_check(p.pinned[0], "VR: a hand reaching down to knee height touches the ground")
 	# Auto calibration learns your standing height right after spawning, then freezes.
 	p.camera.position.y = 1.9

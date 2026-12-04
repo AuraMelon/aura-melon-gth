@@ -370,7 +370,7 @@ func check_buttons(hands: Array) -> void:
 	if phase == Phase.PLAYING and level_num == 1 and not is_caught:
 		for h: Vector3 in hands:
 			for i in world.generators.size():
-				if h.distance_to(world.generators[i]["button_pos"]) < 0.25:
+				if h.distance_to(world.generators[i]["button_pos"]) < 0.32:
 					world.switch_on(i)
 	if _press_cooldown > 0.0:
 		return
@@ -392,7 +392,7 @@ func check_buttons(hands: Array) -> void:
 func _process(delta: float) -> void:
 	_press_cooldown = maxf(0.0, _press_cooldown - delta)
 	if phase == Phase.LOBBY or phase == Phase.COUNTDOWN or phase == Phase.PLAYING:
-		check_buttons([player.fist_world(0), player.fist_world(1)])
+		check_buttons([player.fist_world(0), player.fist_world(1), player.loco.follower[0], player.loco.follower[1]])
 
 	if phase == Phase.COUNTDOWN:
 		_run_countdown(delta)
