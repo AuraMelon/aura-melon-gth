@@ -38,6 +38,8 @@ var _arms: Array[Node3D] = []
 
 var _exhausted: bool = false
 var _turn_ready: bool = true
+var _stand_h: float = 1.6      # estimated standing eye height (auto-calibrated)
+var _drop: float = 0.6         # current ground raise, follows _stand_h
 
 
 func _ready() -> void:
@@ -308,6 +310,7 @@ func _process(delta: float) -> void:
 		return
 
 	if xr_active:
+		calibrate(camera.position.y, delta)
 		var turn_x: float = (right_hand as XRController3D).get_vector2("primary").x
 		_snap_turn(turn_x)
 		var virtual: Array = [_virtual_hand(left_hand.position), _virtual_hand(right_hand.position)]
@@ -376,7 +379,23 @@ func gorilla_step(delta: float, locals: Array) -> void:
 ## reach it with a short reach down instead of a deep bend (this is how Gorilla Tag feels:
 ## you are a shorter, ape-sized body).
 func _floor_y() -> float:
-	return -Config.EYE_DROP if xr_active else 0.0
+	return -_drop if xr_active else 0.0
+
+
+## Auto height calibration. Tracks how tall you stand (your highest head height, forgetting very
+## slowly so a short player or someone who started seated settles in), and sets the ground to a
+## fixed fraction of that, so it feels the same for a child and a tall adult.
+func calibrate(head_y: float, delta: float) -> void:
+	if head_y > _stand_h:
+		_stand_h = minf(lerpf(_stand_h, head_y, minf(delta * 8.0, 1.0)), 2.2)
+	else:
+		_stand_h = maxf(_stand_h - Config.CALIB_DECAY * delta, maxf(head_y, 1.0))
+	var target: float = clampf(_stand_h * Config.EYE_DROP_FRAC, 0.35, 0.95)
+	var old_floor: float = _floor_y()
+	var grounded: bool = global_position.y <= old_floor + 0.01
+	_drop = move_toward(_drop, target, delta * 0.25)
+	if grounded:
+		global_position.y = _floor_y()
 
 
 func _push_for(tracked: Vector3, r: float) -> Vector3:

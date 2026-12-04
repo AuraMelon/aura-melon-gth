@@ -131,12 +131,28 @@ func _run(p) -> void:
 	# --- 9. VR: the ground is EYE_DROP above the real floor, so fists at their real positions
 	# reach it with a short reach, and a standing player rests at the lowered rig height.
 	p.xr_active = true
+	p._drop = 0.65
 	p.reset_motion()
-	_check(is_equal_approx(p.global_position.y, -Config.EYE_DROP), "VR rig rests %.2f m below the ground plane" % Config.EYE_DROP)
+	_check(is_equal_approx(p.global_position.y, -p._drop), "VR rig rests %.2f m below the ground plane" % p._drop)
 	_step_real(p, Vector3(-0.2, 0.9, -0.1), Vector3(0.2, 0.9, -0.1), 5)
 	_check(not p.pinned[0] and not p.pinned[1], "VR: hands hanging at the hips don't touch the ground")
-	_step_real(p, Vector3(-0.2, Config.EYE_DROP + 0.05, -0.3), Vector3(0.2, 0.9, -0.1))
+	_step_real(p, Vector3(-0.2, p._drop + 0.05, -0.3), Vector3(0.2, 0.9, -0.1))
 	_check(p.pinned[0], "VR: a hand reaching down to knee height touches the ground")
+	# Auto calibration: a tall and a short player both get a ground at the same fraction of height.
+	p.reset_motion()
+	for i in 600:
+		p.calibrate(1.9, 1.0 / 72.0)
+	p.reset_motion()
+	var drop_tall: float = p._drop
+	for i in 2000:
+		p.calibrate(1.9, 1.0 / 72.0)
+	var tall: float = p._drop
+	_check(absf(tall - 1.9 * Config.EYE_DROP_FRAC) < 0.02, "tall player: ground %.2f m up (%.0f%% of 1.9 m)" % [tall, Config.EYE_DROP_FRAC * 100.0])
+	p._stand_h = 1.6
+	for i in 4000:
+		p.calibrate(1.3, 1.0 / 72.0)
+	_check(p._drop < tall - 0.15, "shorter player settles lower (%.2f m)" % p._drop)
+	_check(is_equal_approx(p.global_position.y, -p._drop), "rig follows the calibrated ground")
 	p.xr_active = false
 
 
