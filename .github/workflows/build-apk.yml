@@ -76,7 +76,7 @@ jobs:
           export/android/android_sdk_path = "$ANDROID_SDK"
           export/android/java_sdk_path = "$JAVA_HOME"
           EOT
-          keytool -genkey -v -keystore "$RUNNER_TEMP/release.keystore" -alias monsterescape -keyalg RSA -keysize 2048 -validity 10000 -storepass monsterescape -keypass monsterescape -dname "CN=Monster Escape VR,O=AuraMelon,C=GB"
+          cp "$GITHUB_WORKSPACE/release.keystore" "$RUNNER_TEMP/release.keystore"
           echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$RUNNER_TEMP/release.keystore" >> $GITHUB_ENV
           echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=monsterescape" >> $GITHUB_ENV
           echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=monsterescape" >> $GITHUB_ENV
