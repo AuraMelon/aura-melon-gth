@@ -90,6 +90,12 @@ jobs:
             grep -q "AUTOTEST PASS" test.log
           done
 
+      - name: Run the gorilla-movement physics test
+        run: |
+          set -o pipefail
+          "$GODOT" --headless --path . --fixed-fps 72 -- --gorillatest | tee gtest.log
+          grep -q "GORILLATEST PASS" gtest.log
+
       - name: Export the APK
         run: |
           mkdir -p build

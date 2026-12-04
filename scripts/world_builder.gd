@@ -178,7 +178,7 @@ func _add_campfire(root: Node3D) -> void:
 	fire_light.position = Vector3(0.0, 1.4, 0.0)
 	root.add_child(fire_light)
 
-	obstacles.add(Vector2.ZERO, 1.0)
+	obstacles.add(Vector2.ZERO, 1.0, 1.0)
 
 
 func _add_sign(root: Node3D) -> void:
@@ -198,7 +198,7 @@ func _add_sign(root: Node3D) -> void:
 	_mesh(holder, board, wood, Vector3(0.0, 2.2, 0.0))
 
 	var text := Label3D.new()
-	text.text = "SAFE ZONE\nThe monster cannot enter here.\nStep outside the green ring\nand it will hunt you.\n\nLeft stick: move    Right stick: turn\nHold left grip: sprint"
+	text.text = "SAFE ZONE\nThe monster cannot enter here.\nStep outside the green ring\nand it will hunt you.\n\nMOVE LIKE A GORILLA:\nPush your fists off the ground,\ntrees and rocks. Right stick: turn"
 	text.pixel_size = 0.0045
 	text.font_size = 36
 	text.outline_size = 4
@@ -207,7 +207,7 @@ func _add_sign(root: Node3D) -> void:
 	text.position = Vector3(0.0, 2.2, 0.07)
 	holder.add_child(text)
 
-	obstacles.add(Vector2(sign_pos.x, sign_pos.z), 0.3)
+	obstacles.add(Vector2(sign_pos.x, sign_pos.z), 0.3, 2.6)
 
 
 # ---------------------------------------------------------------- landmarks
@@ -230,7 +230,7 @@ func _add_pylons(root: Node3D) -> void:
 		var c: Color = d["color"]
 		_mesh(root, shaft, _glow(c.darkened(0.35), true), Vector3(p.x, 7.0, p.y))
 		_mesh(root, cap, _glow(c, true), Vector3(p.x, 14.5, p.y))
-		obstacles.add(p, 0.8)
+		obstacles.add(p, 0.8, 14.0)
 		landmarks.append(d)
 
 
@@ -272,7 +272,7 @@ func _add_forest(root: Node3D) -> void:
 		var cb := Basis.from_euler(Vector3(0.0, yaw, 0.0)).scaled(Vector3(s, s * _rng.randf_range(0.9, 1.3), s))
 		canopy_xf.append(Transform3D(cb, Vector3(p.x, 4.4 * s, p.y)))
 		canopy_col.append(Color(0.04, 0.16, 0.07).lerp(Color(0.09, 0.3, 0.12), _rng.randf()))
-		obstacles.add(p, 0.4 * s)
+		obstacles.add(p, 0.4 * s, 3.0 * s)
 		placed += 1
 	_add_multimesh(root, trunk_mesh, trunk_xf, trunk_col)
 	_add_multimesh(root, canopy_mesh, canopy_xf, canopy_col)
@@ -300,7 +300,7 @@ func _add_rocks(root: Node3D) -> void:
 		xf.append(Transform3D(b, Vector3(p.x, sy * 0.4, p.y)))
 		var g: float = _rng.randf_range(0.14, 0.26)
 		col.append(Color(g, g, g * 1.1))
-		obstacles.add(p, maxf(sx, sz) * 0.85)
+		obstacles.add(p, maxf(sx, sz) * 0.85, 1.4 * sy)
 		placed += 1
 	_add_multimesh(root, rock_mesh, xf, col)
 

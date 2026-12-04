@@ -59,12 +59,19 @@ func _ready() -> void:
 	_build_camera_overlays()
 	_build_audio()
 
-	_show_message("Welcome. Stay inside the green ring.\nThe monster hunts anyone outside it.", 9.0)
+	if xr_active:
+		_show_message("Welcome, gorilla.\nPush your fists off the ground to move.\nStay inside the green ring - the monster hunts anyone outside it.", 10.0)
+	else:
+		_show_message("Welcome. Stay inside the green ring.\nThe monster hunts anyone outside it.", 9.0)
 
 	if "--autotest" in OS.get_cmdline_user_args():
 		var test = load("res://scripts/autotest.gd").new()
 		test.main = self
 		add_child(test)
+	if "--gorillatest" in OS.get_cmdline_user_args():
+		var gtest = load("res://scripts/gorilla_test.gd").new()
+		gtest.main = self
+		add_child(gtest)
 
 
 func _init_xr() -> bool:
@@ -226,7 +233,8 @@ func _update_hud(head: Vector2) -> void:
 	else:
 		lines.append("DANGER")
 	lines.append("Monster: %d m (%s)" % [roundi(d), monster.state_name()])
-	lines.append("Stamina [%s%s]" % ["#".repeat(bars), "-".repeat(10 - bars)])
+	if not xr_active:
+		lines.append("Stamina [%s%s]" % ["#".repeat(bars), "-".repeat(10 - bars)])
 	lines.append("Escapes %d   Caught %d" % [escapes, caught_count])
 	_status_label.text = "\n".join(lines)
 	_status_label.modulate = Config.SAFE_COLOR if player_safe else Config.DANGER_COLOR
@@ -265,6 +273,7 @@ func _on_caught() -> void:
 
 
 func _respawn() -> void:
+	player.reset_motion()
 	player.teleport_to(Config.SPAWN)
 	player.stamina = Config.STAMINA_MAX
 	monster.reset()

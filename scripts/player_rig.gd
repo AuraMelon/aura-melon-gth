@@ -1,27 +1,37 @@
 extends XROrigin3D
-## The player: VR rig with thumbstick locomotion.
-##   Left stick  - move (relative to where you are looking)
-##   Right stick - snap turn
-##   Left grip   - sprint (limited stamina)
-## When no headset is available it falls back to keyboard + mouse so the game can be
-## tested on a desktop (WASD, Shift to sprint, mouse look after clicking the window).
+## The player: a VR rig that moves like a gorilla.
+##   Push your fists against the ground, trees, rocks or pylons and pull/push your arms
+##   to move yourself. Let go while swinging and you keep your momentum (and fly if you
+##   push down hard). Right stick snap-turns for comfort.
+## Without a headset it falls back to keyboard + mouse (WASD, Shift, mouse look) so the
+## game can be tested on a desktop.
 
 const Config = preload("res://scripts/config.gd")
 
 var xr_active: bool = false
 var obstacles = null                 # ObstacleGrid
 var enabled: bool = true
-var stamina: float = Config.STAMINA_MAX
+var stamina: float = Config.STAMINA_MAX   # desktop sprint only
 var sprinting: bool = false
 
-# Movement input injected from outside (used by the automated test).
+# Movement input injected from outside (used by the automated tests).
 var sim_input: Vector2 = Vector2.ZERO
 var sim_sprint: bool = false
 
 var camera: Camera3D
-var left_hand: XRController3D = null
-var right_hand: XRController3D = null
+var left_hand: Node3D = null
+var right_hand: Node3D = null
 var hud_anchor: Node3D
+
+# Gorilla locomotion state
+var vel: Vector3 = Vector3.ZERO
+var pinned: Array[bool] = [false, false]
+var pin_pos: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+var _history: Array[Vector3] = []
+
+# Body model
+var _body: Node3D
+var _arms: Array[Node3D] = []
 
 var _exhausted: bool = false
 var _turn_ready: bool = true
@@ -39,47 +49,165 @@ func _ready() -> void:
 	add_child(camera)
 
 	if xr_active:
-		left_hand = _make_hand(&"left_hand", Color(0.25, 1.0, 0.5))
-		right_hand = _make_hand(&"right_hand", Color(1.0, 0.4, 0.3))
+		left_hand = _make_xr_hand(&"left_hand")
+		right_hand = _make_xr_hand(&"right_hand")
 		hud_anchor = left_hand
 	else:
+		left_hand = _make_fake_hand(Vector3(-0.3, 1.0, -0.35))
+		right_hand = _make_fake_hand(Vector3(0.3, 1.0, -0.35))
 		hud_anchor = Node3D.new()
 		hud_anchor.position = Vector3(-0.3, -0.22, -0.65)
 		hud_anchor.rotation_degrees = Vector3(70.0, 0.0, 0.0)
 		camera.add_child(hud_anchor)
+	_build_body()
 
 
-func _make_hand(tracker_name: StringName, tint: Color) -> XRController3D:
+# ------------------------------------------------------------------- model
+# An original ape: dark fur, tan chest and knuckled fists.
+
+func _fur(color: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = 1.0
+	return m
+
+
+func _make_xr_hand(tracker_name: StringName) -> XRController3D:
 	var hand := XRController3D.new()
 	hand.tracker = tracker_name
 	hand.pose = &"grip"
 	add_child(hand)
-
-	var body := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(0.045, 0.03, 0.11)
-	body.mesh = box
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.12, 0.12, 0.14)
-	m.roughness = 0.6
-	body.material_override = m
-	hand.add_child(body)
-
-	var tip := MeshInstance3D.new()
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.014
-	sphere.height = 0.028
-	sphere.radial_segments = 8
-	sphere.rings = 4
-	tip.mesh = sphere
-	var tm := StandardMaterial3D.new()
-	tm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	tm.albedo_color = tint
-	tip.material_override = tm
-	tip.position = Vector3(0.0, 0.0, -0.065)
-	hand.add_child(tip)
+	_add_fist(hand)
 	return hand
 
+
+func _make_fake_hand(local_pos: Vector3) -> Node3D:
+	var hand := Node3D.new()
+	hand.position = local_pos
+	add_child(hand)
+	_add_fist(hand)
+	return hand
+
+
+func _add_fist(hand: Node3D) -> void:
+	var dark: StandardMaterial3D = _fur(Color(0.1, 0.09, 0.1))
+	var tan: StandardMaterial3D = _fur(Color(0.42, 0.33, 0.26))
+
+	var palm_mesh := SphereMesh.new()
+	palm_mesh.radius = 0.085
+	palm_mesh.height = 0.17
+	palm_mesh.radial_segments = 12
+	palm_mesh.rings = 6
+	var palm := MeshInstance3D.new()
+	palm.mesh = palm_mesh
+	palm.material_override = dark
+	palm.scale = Vector3(1.0, 0.85, 1.15)
+	hand.add_child(palm)
+
+	var knuckle_mesh := SphereMesh.new()
+	knuckle_mesh.radius = 0.028
+	knuckle_mesh.height = 0.056
+	knuckle_mesh.radial_segments = 8
+	knuckle_mesh.rings = 4
+	for i in 4:
+		var k := MeshInstance3D.new()
+		k.mesh = knuckle_mesh
+		k.material_override = tan
+		k.position = Vector3(-0.045 + float(i) * 0.03, -0.01, -0.095)
+		hand.add_child(k)
+
+	var thumb := MeshInstance3D.new()
+	thumb.mesh = knuckle_mesh
+	thumb.material_override = tan
+	thumb.position = Vector3(0.0, 0.0, -0.0)
+	thumb.scale = Vector3(1.0, 1.0, 1.6)
+	thumb.position = Vector3(0.075 if hand == right_hand else -0.075, 0.0, -0.05)
+	hand.add_child(thumb)
+
+
+func _build_body() -> void:
+	_body = Node3D.new()
+	add_child(_body)
+
+	var dark: StandardMaterial3D = _fur(Color(0.1, 0.09, 0.1))
+	var tan: StandardMaterial3D = _fur(Color(0.42, 0.33, 0.26))
+
+	var torso_mesh := CapsuleMesh.new()
+	torso_mesh.radius = 0.22
+	torso_mesh.height = 0.8
+	var torso := MeshInstance3D.new()
+	torso.mesh = torso_mesh
+	torso.material_override = dark
+	torso.position = Vector3(0.0, -0.05, 0.12)
+	_body.add_child(torso)
+
+	var chest_mesh := SphereMesh.new()
+	chest_mesh.radius = 0.17
+	chest_mesh.height = 0.34
+	chest_mesh.radial_segments = 12
+	chest_mesh.rings = 6
+	var chest := MeshInstance3D.new()
+	chest.mesh = chest_mesh
+	chest.material_override = tan
+	chest.position = Vector3(0.0, 0.05, -0.05)
+	chest.scale = Vector3(1.0, 1.1, 0.5)
+	_body.add_child(chest)
+
+	var shoulder_mesh := SphereMesh.new()
+	shoulder_mesh.radius = 0.13
+	shoulder_mesh.height = 0.26
+	shoulder_mesh.radial_segments = 10
+	shoulder_mesh.rings = 5
+	for sx in [-1.0, 1.0]:
+		var sh := MeshInstance3D.new()
+		sh.mesh = shoulder_mesh
+		sh.material_override = dark
+		sh.position = Vector3(0.3 * sx, 0.18, 0.1)
+		_body.add_child(sh)
+
+	# Long furry arms, stretched between the shoulders and the fists each frame.
+	for i in 2:
+		var limb := Node3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.065
+		cyl.bottom_radius = 0.055
+		cyl.height = 1.0
+		cyl.radial_segments = 8
+		cyl.rings = 1
+		var mi := MeshInstance3D.new()
+		mi.mesh = cyl
+		mi.material_override = dark
+		mi.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		limb.add_child(mi)
+		add_child(limb)
+		_arms.append(limb)
+
+
+func _update_body() -> void:
+	var cam_local: Vector3 = camera.position
+	var fwd: Vector3 = -camera.transform.basis.z
+	var yaw: float = atan2(-fwd.x, -fwd.z)
+	_body.position = Vector3(cam_local.x, cam_local.y - 0.55, cam_local.z)
+	_body.rotation = Vector3(0.0, yaw, 0.0)
+	var hands: Array[Node3D] = [left_hand, right_hand]
+	for i in 2:
+		var sx: float = -1.0 if i == 0 else 1.0
+		var a: Vector3 = _body.position + _body.basis * Vector3(0.3 * sx, 0.18, 0.1)
+		var b: Vector3 = hands[i].position
+		var z: Vector3 = b - a
+		var len: float = z.length()
+		if len < 0.02:
+			continue
+		z /= len
+		var x: Vector3 = Vector3.UP.cross(z)
+		if x.length() < 0.001:
+			x = Vector3.RIGHT
+		x = x.normalized()
+		var y: Vector3 = z.cross(x)
+		_arms[i].transform = Transform3D(Basis(x, y, z * len), (a + b) * 0.5)
+
+
+# ----------------------------------------------------------------- helpers
 
 func head_pos2() -> Vector2:
 	var c: Vector3 = camera.global_position
@@ -97,6 +225,13 @@ func head_forward2() -> Vector2:
 func teleport_to(p: Vector2) -> void:
 	var c: Vector3 = camera.global_position
 	global_position += Vector3(p.x - c.x, 0.0, p.y - c.z)
+
+
+func reset_motion() -> void:
+	vel = Vector3.ZERO
+	pinned = [false, false]
+	_history.clear()
+	global_position.y = 0.0
 
 
 func rotate_about_head(angle: float) -> void:
@@ -119,48 +254,122 @@ func _unhandled_input(event: InputEvent) -> void:
 		camera.rotation.x = clampf(camera.rotation.x - event.relative.y * 0.003, -1.4, 1.4)
 
 
+# -------------------------------------------------------------------- loop
+
 func _process(delta: float) -> void:
+	_update_body()
 	if not enabled:
 		return
 
-	var stick: Vector2 = Vector2.ZERO
-	var want_sprint: bool = false
-	var turn_x: float = 0.0
-
 	if xr_active:
-		stick = left_hand.get_vector2("primary")
-		want_sprint = left_hand.get_float("grip") > 0.6
-		turn_x = right_hand.get_vector2("primary").x
+		var turn_x: float = (right_hand as XRController3D).get_vector2("primary").x
+		_snap_turn(turn_x)
+		gorilla_step(delta, [left_hand.position, right_hand.position])
 	else:
-		stick = sim_input
-		want_sprint = sim_sprint
-		if DisplayServer.get_name() != "headless":
-			if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
-				stick.y += 1.0
-			if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
-				stick.y -= 1.0
-			if Input.is_key_pressed(KEY_D):
-				stick.x += 1.0
-			if Input.is_key_pressed(KEY_A):
-				stick.x -= 1.0
-			if Input.is_key_pressed(KEY_LEFT):
-				turn_x = -1.0
-			if Input.is_key_pressed(KEY_RIGHT):
-				turn_x = 1.0
-			want_sprint = want_sprint or Input.is_key_pressed(KEY_SHIFT)
-			stick = stick.limit_length(1.0)
+		_desktop_move(delta)
 
-	if stick.length() < Config.DEADZONE:
-		stick = Vector2.ZERO
 
-	# Snap turning.
+func _snap_turn(turn_x: float) -> void:
 	if absf(turn_x) > 0.7 and _turn_ready:
 		rotate_about_head(-signf(turn_x) * deg_to_rad(Config.SNAP_TURN_DEG))
 		_turn_ready = false
 	elif absf(turn_x) < 0.35:
 		_turn_ready = true
 
-	# Sprint and stamina.
+
+## Arm-swing locomotion. `locals` holds the two hand positions in the rig's own space
+## (left, right). A hand that pushes into the ground or an obstacle sticks to it, and the
+## whole player is pulled so the hand stays where it touched. When the last hand lets go
+## the player keeps the speed they had.
+func gorilla_step(delta: float, locals: Array) -> void:
+	var start: Vector3 = global_position
+	var was_pinned: bool = pinned[0] or pinned[1]
+
+	for h in 2:
+		var tracked: Vector3 = global_transform * (locals[h] as Vector3)
+		if pinned[h]:
+			if _push_for(tracked, Config.HAND_RADIUS + Config.RELEASE_MARGIN) != Vector3.ZERO:
+				global_position += pin_pos[h] - tracked
+			else:
+				pinned[h] = false
+		else:
+			var push: Vector3 = _push_for(tracked, Config.HAND_RADIUS)
+			if push != Vector3.ZERO:
+				pin_pos[h] = tracked + push
+				pinned[h] = true
+				global_position += push
+
+	if global_position.y < 0.0:
+		global_position.y = 0.0
+
+	var any_pinned: bool = pinned[0] or pinned[1]
+	if any_pinned:
+		_history.append((global_position - start) / maxf(delta, 0.0001))
+		while _history.size() > Config.SAMPLE_FRAMES:
+			_history.pop_front()
+		vel = Vector3.ZERO
+	else:
+		if was_pinned and not _history.is_empty():
+			var sum: Vector3 = Vector3.ZERO
+			for v: Vector3 in _history:
+				sum += v
+			vel = (sum / float(_history.size())) * Config.JUMP_MULT
+			if vel.length() > Config.MAX_SPEED:
+				vel = vel.normalized() * Config.MAX_SPEED
+		_history.clear()
+		_fly(delta)
+	_constrain()
+
+
+func _push_for(tracked: Vector3, r: float) -> Vector3:
+	var best: Vector3 = Vector3.ZERO
+	if tracked.y < r:
+		best = Vector3(0.0, r - tracked.y, 0.0)
+	if obstacles != null:
+		var p: Vector3 = obstacles.contact_push(tracked, r)
+		if p.length() > best.length():
+			best = p
+	return best
+
+
+func _fly(delta: float) -> void:
+	vel.y -= Config.GRAVITY * delta
+	var drag: float = maxf(0.0, 1.0 - Config.AIR_DRAG * delta)
+	vel.x *= drag
+	vel.z *= drag
+	global_position += vel * delta
+	if global_position.y <= 0.0:
+		global_position.y = 0.0
+		if vel.y < 0.0:
+			vel.y = 0.0
+		var flat := Vector2(vel.x, vel.z).move_toward(Vector2.ZERO, Config.GROUND_FRICTION * delta)
+		vel.x = flat.x
+		vel.z = flat.y
+
+
+func _desktop_move(delta: float) -> void:
+	var stick: Vector2 = sim_input
+	var want_sprint: bool = sim_sprint
+	var turn_x: float = 0.0
+	if DisplayServer.get_name() != "headless":
+		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+			stick.y += 1.0
+		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+			stick.y -= 1.0
+		if Input.is_key_pressed(KEY_D):
+			stick.x += 1.0
+		if Input.is_key_pressed(KEY_A):
+			stick.x -= 1.0
+		if Input.is_key_pressed(KEY_LEFT):
+			turn_x = -1.0
+		if Input.is_key_pressed(KEY_RIGHT):
+			turn_x = 1.0
+		want_sprint = want_sprint or Input.is_key_pressed(KEY_SHIFT)
+		stick = stick.limit_length(1.0)
+	if stick.length() < Config.DEADZONE:
+		stick = Vector2.ZERO
+	_snap_turn(turn_x)
+
 	sprinting = false
 	var speed: float = Config.WALK_SPEED
 	if _exhausted and stamina >= Config.STAMINA_RESUME:
@@ -174,7 +383,6 @@ func _process(delta: float) -> void:
 	else:
 		stamina = minf(Config.STAMINA_MAX, stamina + delta * Config.STAMINA_REGEN)
 
-	# Move relative to the head's yaw.
 	if stick != Vector2.ZERO:
 		var fwd: Vector3 = -camera.global_transform.basis.z
 		fwd.y = 0.0
@@ -191,7 +399,7 @@ func _constrain() -> void:
 	var p := Vector2(c.x, c.z)
 	var fixed: Vector2 = p
 	if obstacles != null:
-		fixed = obstacles.resolve(fixed, Config.PLAYER_RADIUS)
+		fixed = obstacles.resolve(fixed, Config.PLAYER_RADIUS, c.y)
 	if fixed.length() > Config.MAP_RADIUS:
 		fixed = fixed.normalized() * Config.MAP_RADIUS
 	if not fixed.is_equal_approx(p):

@@ -13,11 +13,21 @@ const STAMINA_REGEN := 1.0         # per second while not sprinting
 const STAMINA_RESUME := 1.5        # after running dry you need this much before sprinting again
 const SNAP_TURN_DEG := 30.0
 const DEADZONE := 0.15
+
+# Gorilla-style arm-swing locomotion
+const HAND_RADIUS := 0.12
+const RELEASE_MARGIN := 0.03
+const GRAVITY := 9.8
+const JUMP_MULT := 1.1
+const MAX_SPEED := 7.5
+const GROUND_FRICTION := 6.0
+const AIR_DRAG := 0.15
+const SAMPLE_FRAMES := 5
 const PLAYER_RADIUS := 0.35
 
 const MONSTER_WANDER_SPEED := 1.6
-const MONSTER_CHASE_MIN := 3.4
-const MONSTER_CHASE_MAX := 4.8
+const MONSTER_CHASE_MIN := 4.5
+const MONSTER_CHASE_MAX := 7.0
 const MONSTER_RAMP_SECONDS := 40.0
 const MONSTER_WINDUP := 1.6
 const MONSTER_RADIUS := 0.5
