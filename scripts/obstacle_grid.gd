@@ -117,3 +117,56 @@ func contact_push(p: Vector3, r: float) -> Vector3:
 						var n: Vector2 = d / dist if dist > 0.0001 else Vector2.RIGHT
 						best = Vector3(n.x, 0.0, n.y) * pen
 	return best
+
+
+## Sweeps a sphere (centre `start`, radius r) along `motion` against the vertical sides of the
+## obstacles. Returns {} when nothing is hit, otherwise {"t": 0..1 fraction of the motion at the
+## moment of contact, "normal": horizontal surface normal}. Used by the gorilla hand casts.
+func sweep_sphere(start: Vector3, r: float, motion: Vector3) -> Dictionary:
+	var best_t: float = 2.0
+	var best_n: Vector3 = Vector3.ZERO
+	var s2 := Vector2(start.x, start.z)
+	var m2 := Vector2(motion.x, motion.z)
+	var mid: Vector2 = s2 + m2 * 0.5
+	var k: Vector2i = _key(mid)
+	for dx in range(-1, 2):
+		for dy in range(-1, 2):
+			var kk := Vector2i(k.x + dx, k.y + dy)
+			if not _cells.has(kk):
+				continue
+			var arr: Array = _cells[kk]
+			for idx: int in arr:
+				var top: float = _hgt[idx]
+				if top < -500.0 or start.y > top + r:
+					continue
+				var c: Vector2 = _pos[idx]
+				var big_r: float = _rad[idx] + r
+				var d: Vector2 = s2 - c
+				var t_hit: float = 2.0
+				var n: Vector2 = Vector2.RIGHT
+				if d.length_squared() < big_r * big_r:
+					# Already touching: it only counts if the motion keeps pushing into the surface.
+					if (d + m2).length_squared() >= d.length_squared() and (d + m2).length_squared() >= big_r * big_r:
+						continue
+					t_hit = 0.0
+					n = d.normalized() if d.length() > 0.0001 else Vector2.RIGHT
+				else:
+					var a: float = m2.dot(m2)
+					if a < 0.0000001:
+						continue
+					var b: float = 2.0 * d.dot(m2)
+					var cc: float = d.dot(d) - big_r * big_r
+					var disc: float = b * b - 4.0 * a * cc
+					if disc < 0.0:
+						continue
+					var t: float = (-b - sqrt(disc)) / (2.0 * a)
+					if t < 0.0 or t > 1.0:
+						continue
+					t_hit = t
+					n = (d + m2 * t).normalized()
+				if t_hit < best_t:
+					best_t = t_hit
+					best_n = Vector3(n.x, 0.0, n.y)
+	if best_t > 1.5:
+		return {}
+	return {"t": best_t, "normal": best_n}

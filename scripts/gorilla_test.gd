@@ -17,6 +17,8 @@ func _ready() -> void:
 	var p = main.player
 	main.enter_level()
 	p.enabled = false          # we drive the physics by hand
+	# In VR the head is about 1.1 m above the (raised) ground; mimic that so arm reach matches.
+	p.camera.position.y = 1.2
 	await get_tree().process_frame
 	_run(p)
 	if _failed:
@@ -91,7 +93,7 @@ func _run(p) -> void:
 	# --- 6. Pushing off a tree trunk works like pushing off the ground.
 	p.reset_motion()
 	p.teleport_to(Vector2(0.0, 40.0))
-	var tree_pos := Vector2(3.0, 40.0)
+	var tree_pos := Vector2(1.7, 40.0)
 	p.obstacles.add(tree_pos, 0.4, 3.0)
 	var x0: float = p.global_position.x
 	# Hand at the trunk surface, then pushed into it from the left (local +x is world +x).
@@ -154,6 +156,22 @@ func _run(p) -> void:
 	_check(p._drop < tall - 0.15, "shorter player settles lower (%.2f m)" % p._drop)
 	_check(is_equal_approx(p.global_position.y, -p._drop), "rig follows the calibrated ground")
 	p.xr_active = false
+
+	# --- 10. Port details: followers stay on the surface, no tunnelling, state is per player.
+	var GL = preload("res://scripts/gorilla_locomotion.gd")
+	var a = GL.new()
+	var b = GL.new()
+	var head := Vector3(0.0, 1.2, 0.0)
+	a.step(DT, Vector3.ZERO, head, [Vector3(-0.3, 1.0, -0.3), Vector3(0.3, 1.0, -0.3)])
+	b.step(DT, Vector3.ZERO, head, [Vector3(-0.3, 1.0, -0.3), Vector3(0.3, 1.0, -0.3)])
+	# a hand slammed from 1 m up to 0.3 m BELOW the ground in a single frame must not pass through it
+	a.step(DT, Vector3.ZERO, head, [Vector3(-0.3, -0.3, -0.3), Vector3(0.3, 1.0, -0.3)])
+	_check(a.touching[0] and a.follower[0].y >= a.hand_radius * 0.99, "fast hand stops on the ground instead of tunnelling (follower y %.3f)" % a.follower[0].y)
+	_check(not b.touching[0] and not b.touching[1], "two players keep separate state (no singleton)")
+	var snap: Dictionary = a.snapshot()
+	b.apply_snapshot(snap)
+	_check(b.touching[0] and b.follower[0].is_equal_approx(a.follower[0]), "state can be snapshotted and applied to another instance (for networking)")
+	p.reset_motion()
 
 
 func _step_real(p, l: Vector3, r: Vector3, n: int = 1) -> void:

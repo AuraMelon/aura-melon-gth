@@ -7,6 +7,7 @@ extends XROrigin3D
 ## game can be tested on a desktop.
 
 const Config = preload("res://scripts/config.gd")
+const GorillaLocomotion = preload("res://scripts/gorilla_locomotion.gd")
 
 var xr_active: bool = false
 var obstacles = null                 # ObstacleGrid
@@ -29,8 +30,8 @@ var hud_anchor: Node3D
 # Gorilla locomotion state
 var vel: Vector3 = Vector3.ZERO
 var pinned: Array[bool] = [false, false]
-var pin_pos: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
-var _history: Array[Vector3] = []
+var loco = null                      # GorillaLocomotion (hand-follower physics)
+var _tracked_world: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 
 # Body model
 var _body: Node3D
@@ -43,6 +44,7 @@ var _drop: float = 0.6         # current ground raise, follows _stand_h
 
 
 func _ready() -> void:
+	loco = GorillaLocomotion.new()
 	if xr_active:
 		camera = XRCamera3D.new()
 	else:
@@ -225,7 +227,7 @@ func _virtual_hand(hand_local: Vector3) -> Vector3:
 
 
 func fist_world(i: int) -> Vector3:
-	return fists[i].global_position
+	return _tracked_world[i]     # where the real hand is (used for punching buttons)
 
 
 func _update_body() -> void:
@@ -273,12 +275,13 @@ func head_forward2() -> Vector2:
 func teleport_to(p: Vector2) -> void:
 	var c: Vector3 = camera.global_position
 	global_position += Vector3(p.x - c.x, 0.0, p.y - c.z)
+	loco.reset_pending()
 
 
 func reset_motion() -> void:
 	vel = Vector3.ZERO
 	pinned = [false, false]
-	_history.clear()
+	loco.reset_pending()
 	global_position.y = _floor_y()
 
 
@@ -288,6 +291,8 @@ func rotate_about_head(angle: float) -> void:
 	var back := Transform3D(Basis(), -head)
 	var rot := Transform3D(Basis(Vector3.UP, angle), Vector3.ZERO)
 	transform = (transform * to_head * rot * back).orthonormalized()
+	loco.turn(angle)
+	loco.reset_pending()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -314,9 +319,10 @@ func _process(delta: float) -> void:
 		var turn_x: float = (right_hand as XRController3D).get_vector2("primary").x
 		_snap_turn(turn_x)
 		var virtual: Array = [_virtual_hand(left_hand.position), _virtual_hand(right_hand.position)]
-		for i in 2:
-			fists[i].transform = Transform3D((left_hand if i == 0 else right_hand).transform.basis, virtual[i])
 		gorilla_step(delta, virtual)
+		# The visible fists are the hand followers: they stay on the surface they touched.
+		for i in 2:
+			fists[i].transform = Transform3D((left_hand if i == 0 else right_hand).transform.basis, to_local(loco.follower[i]))
 	else:
 		_desktop_move(delta)
 
@@ -329,48 +335,22 @@ func _snap_turn(turn_x: float) -> void:
 		_turn_ready = true
 
 
-## Arm-swing locomotion. `locals` holds the two hand positions in the rig's own space
-## (left, right). A hand that pushes into the ground or an obstacle sticks to it, and the
-## whole player is pulled so the hand stays where it touched. When the last hand lets go
-## the player keeps the speed they had.
+## Arm-swing locomotion (see gorilla_locomotion.gd, a port of GorillaLocomotion by Another-Axiom,
+## MIT). `locals` holds the two hand positions in the rig's own space (left, right).
 func gorilla_step(delta: float, locals: Array) -> void:
-	var start: Vector3 = global_position
-	var was_pinned: bool = pinned[0] or pinned[1]
-
-	for h in 2:
-		var tracked: Vector3 = global_transform * (locals[h] as Vector3)
-		if pinned[h]:
-			if _push_for(tracked, Config.HAND_RADIUS + Config.RELEASE_MARGIN) != Vector3.ZERO:
-				global_position += pin_pos[h] - tracked
-			else:
-				pinned[h] = false
-		else:
-			var push: Vector3 = _push_for(tracked, Config.HAND_RADIUS)
-			if push != Vector3.ZERO:
-				pin_pos[h] = tracked + push
-				pinned[h] = true
-				global_position += push
-
+	loco.ground_y = 0.0
+	loco.obstacles = obstacles
+	var hands: Array = [global_transform * (locals[0] as Vector3), global_transform * (locals[1] as Vector3)]
+	_tracked_world = [hands[0], hands[1]]
+	var move: Vector3 = loco.step(delta, global_position, camera.global_position, hands)
+	global_position += move
+	pinned = [loco.touching[0], loco.touching[1]]
 	if global_position.y < _floor_y():
 		global_position.y = _floor_y()
-
-	var any_pinned: bool = pinned[0] or pinned[1]
-	if any_pinned:
-		_history.append((global_position - start) / maxf(delta, 0.0001))
-		while _history.size() > Config.SAMPLE_FRAMES:
-			_history.pop_front()
-		vel = Vector3.ZERO
-	else:
-		if was_pinned and not _history.is_empty():
-			var sum: Vector3 = Vector3.ZERO
-			for v: Vector3 in _history:
-				sum += v
-			vel = (sum / float(_history.size())) * Config.JUMP_MULT
-			if vel.length() > Config.MAX_SPEED:
-				vel = vel.normalized() * Config.MAX_SPEED
-			vel.y = minf(vel.y, Config.MAX_JUMP_SPEED)
-		_history.clear()
+	vel = loco.velocity
+	if not (pinned[0] or pinned[1]):
 		_fly(delta)
+		loco.velocity = vel
 	_constrain()
 
 
@@ -396,17 +376,6 @@ func calibrate(head_y: float, delta: float) -> void:
 	_drop = move_toward(_drop, target, delta * 0.25)
 	if grounded:
 		global_position.y = _floor_y()
-
-
-func _push_for(tracked: Vector3, r: float) -> Vector3:
-	var best: Vector3 = Vector3.ZERO
-	if tracked.y < r:
-		best = Vector3(0.0, r - tracked.y, 0.0)
-	if obstacles != null:
-		var p: Vector3 = obstacles.contact_push(tracked, r)
-		if p.length() > best.length():
-			best = p
-	return best
 
 
 func _fly(delta: float) -> void:
