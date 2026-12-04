@@ -27,18 +27,22 @@ jobs:
       - name: Download Godot, export templates and the Quest plugin
         run: |
           set -e
+          W="$RUNNER_TEMP/dl"
+          mkdir -p "$W"
           B=https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable
-          curl -fsSL -o godot.zip $B/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
-          curl -fsSL -o templates.tpz $B/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
-          curl -fsSL -o vendors.zip https://github.com/GodotVR/godot_openxr_vendors/releases/download/${VENDORS_VERSION}/godotopenxrvendorsaddon.zip
-          unzip -q godot.zip -d godot_bin
-          echo "GODOT=$PWD/godot_bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64" >> $GITHUB_ENV
-          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
-          unzip -q templates.tpz -d tpl
-          mv tpl/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
-          unzip -q vendors.zip -d vendors
+          curl -fsSL -o "$W/godot.zip" $B/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          curl -fsSL -o "$W/templates.tpz" $B/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+          curl -fsSL -o "$W/vendors.zip" https://github.com/GodotVR/godot_openxr_vendors/releases/download/${VENDORS_VERSION}/godotopenxrvendorsaddon.zip
+          unzip -q "$W/godot.zip" -d "$W/godot_bin"
+          echo "GODOT=$W/godot_bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64" >> $GITHUB_ENV
+          T=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p "$T" "$W/tpl"
+          unzip -q "$W/templates.tpz" -d "$W/tpl"
+          mv "$W"/tpl/templates/* "$T"/
+          unzip -q "$W/vendors.zip" -d "$W/vendors"
           mkdir -p addons
-          cp -r vendors/asset/addons/godotopenxrvendors addons/
+          cp -r "$W/vendors/asset/addons/godotopenxrvendors" addons/
+          echo "TEMPLATES=$T" >> $GITHUB_ENV
 
       - name: Install the Android SDK pieces Godot needs
         run: |
@@ -53,7 +57,7 @@ jobs:
         run: |
           set -e
           mkdir -p android/build
-          unzip -q tpl/templates/android_source.zip -d android/build 2>/dev/null || unzip -q ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_source.zip -d android/build
+          unzip -q "$TEMPLATES/android_source.zip" -d android/build
           touch android/build/.gdignore
           echo -n "${GODOT_VERSION}.stable" > android/.build_version
 
@@ -68,8 +72,8 @@ jobs:
           export/android/android_sdk_path = "$ANDROID_SDK"
           export/android/java_sdk_path = "$JAVA_HOME"
           EOT
-          keytool -genkey -v -keystore "$PWD/release.keystore" -alias monsterescape -keyalg RSA -keysize 2048 -validity 10000 -storepass monsterescape -keypass monsterescape -dname "CN=Monster Escape VR,O=AuraMelon,C=GB"
-          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$PWD/release.keystore" >> $GITHUB_ENV
+          keytool -genkey -v -keystore "$RUNNER_TEMP/release.keystore" -alias monsterescape -keyalg RSA -keysize 2048 -validity 10000 -storepass monsterescape -keypass monsterescape -dname "CN=Monster Escape VR,O=AuraMelon,C=GB"
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$RUNNER_TEMP/release.keystore" >> $GITHUB_ENV
           echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=monsterescape" >> $GITHUB_ENV
           echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=monsterescape" >> $GITHUB_ENV
 
