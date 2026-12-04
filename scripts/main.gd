@@ -12,6 +12,7 @@ const Config = preload("res://scripts/config.gd")
 const UiFont = preload("res://scripts/ui_font.gd")
 const WorldBuilder = preload("res://scripts/world_builder.gd")
 const LobbyBuilder = preload("res://scripts/lobby_builder.gd")
+const Weather = preload("res://scripts/weather.gd")
 const Level2Builder = preload("res://scripts/level2_builder.gd")
 const PlayerRig = preload("res://scripts/player_rig.gd")
 const Monster = preload("res://scripts/monster.gd")
@@ -27,6 +28,7 @@ var level_root: Node3D
 var world = null
 var lobby = null
 var level2 = null
+var weather = null
 var level_num: int = 1
 var player = null
 var monster = null
@@ -64,6 +66,8 @@ func _ready() -> void:
 	lobby.build(self)
 	level2 = Level2Builder.new()
 	level2.build(self)
+	weather = Weather.new()
+	add_child(weather)
 
 	player = PlayerRig.new()
 	player.xr_active = xr_active
@@ -211,6 +215,7 @@ func enter_lobby() -> void:
 	is_caught = false
 	level_root.visible = false
 	level2.set_active(false)
+	weather.set_active(false)
 	monster.visible = false
 	monster.process_mode = Node.PROCESS_MODE_DISABLED
 	lobby.set_active(true)
@@ -237,6 +242,7 @@ func enter_level() -> void:
 	player_safe = true
 	level_root.visible = true
 	level2.set_active(false)
+	weather.set_active(true)
 	world.reset_objectives()
 	monster.configure(Vector2.ZERO, Config.MAP_RADIUS, Config.MONSTER_KEEP_OUT, Vector2(60.0, 95.0), Vector2(35.0, 100.0))
 	monster.obstacles = world.obstacles
@@ -266,6 +272,7 @@ func enter_level2() -> void:
 	level_root.visible = false
 	lobby.set_active(false)
 	level2.set_active(true)
+	weather.set_active(false)
 	level2.randomize_exit()
 	_env_level2()
 	_wind.stop()
@@ -379,6 +386,7 @@ func _process(delta: float) -> void:
 		_run_countdown(delta)
 	lobby.update(delta, phase == Phase.COUNTDOWN)
 	level2.update(delta)
+	weather.global_position = player.camera.global_position
 
 	var head: Vector2 = player.head_pos2()
 	if phase == Phase.PLAYING:

@@ -67,8 +67,8 @@ func apply_level_environment() -> void:
 	environment.background_color = Color(0.015, 0.025, 0.05)
 	environment.ambient_light_color = Color(0.28, 0.36, 0.55)
 	environment.ambient_light_energy = 1.3
-	environment.fog_light_color = Color(0.03, 0.045, 0.08)
-	environment.fog_density = 0.011
+	environment.fog_light_color = Color(0.07, 0.09, 0.14)
+	environment.fog_density = 0.019
 
 
 # --------------------------------------------------------------- materials

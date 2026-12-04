@@ -1,7 +1,7 @@
 extends RefCounted
 ## One scary font for every sign, plus an auto-fit so the words always stay inside the board.
 
-const FONT_PATH := "res://fonts/Creepster-Regular.ttf"
+const FONT_PATH := "res://fonts/GochiHand-Regular.ttf"
 
 static var _font: Font = null
 
@@ -9,6 +9,8 @@ static var _font: Font = null
 static func font() -> Font:
 	if _font == null:
 		_font = load(FONT_PATH)
+		if _font == null:
+			_font = ThemeDB.fallback_font
 	return _font
 
 
