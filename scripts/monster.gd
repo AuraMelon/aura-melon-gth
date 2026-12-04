@@ -245,7 +245,7 @@ func _apply_transform() -> void:
 
 const MODEL_PATH := "res://models/monkey.glb"
 const BONE_NAMES := ["Spine", "Spine1", "Spine2", "Neck", "Head", "LeftArm", "LeftForeArm", "RightArm", "RightForeArm"]
-const HOVER := 0.9
+const HOVER := 0.62
 
 var _model: Node3D
 var _sk: Skeleton3D
@@ -361,7 +361,7 @@ func _build_visual() -> void:
 	var scene: PackedScene = load(MODEL_PATH)
 	_model = scene.instantiate()
 	_model.rotation.y = PI          # the model faces +Z, the monster walks towards -Z
-	_model.scale = Vector3.ONE * 0.8
+	_model.scale = Vector3.ONE * 0.55
 	_visual.add_child(_model)
 	_sk = _model.find_child("Skeleton3D", true, false)
 	_repaint(_model)
