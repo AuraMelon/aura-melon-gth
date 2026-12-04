@@ -140,21 +140,26 @@ func _run(p) -> void:
 	_check(not p.pinned[0] and not p.pinned[1], "VR: hands hanging at the hips don't touch the ground")
 	_step_real(p, Vector3(-0.2, p._drop + 0.05, -0.3), Vector3(0.2, 0.9, -0.1))
 	_check(p.pinned[0], "VR: a hand reaching down to knee height touches the ground")
-	# Auto calibration: a tall and a short player both get a ground at the same fraction of height.
+	# Auto calibration learns your standing height right after spawning, then freezes.
+	p.camera.position.y = 1.9
 	p.reset_motion()
-	for i in 600:
+	_check(absf(p._drop - 1.9 * Config.EYE_DROP_FRAC) < 0.02, "ground sits at %.0f%% of a 1.9 m player's height (%.2f m up)" % [Config.EYE_DROP_FRAC * 100.0, p._drop])
+	for i in 500:     # the calibration window passes while standing normally
 		p.calibrate(1.9, 1.0 / 72.0)
-	p.reset_motion()
-	var drop_tall: float = p._drop
-	for i in 2000:
-		p.calibrate(1.9, 1.0 / 72.0)
-	var tall: float = p._drop
-	_check(absf(tall - 1.9 * Config.EYE_DROP_FRAC) < 0.02, "tall player: ground %.2f m up (%.0f%% of 1.9 m)" % [tall, Config.EYE_DROP_FRAC * 100.0])
-	p._stand_h = 1.6
-	for i in 4000:
-		p.calibrate(1.3, 1.0 / 72.0)
-	_check(p._drop < tall - 0.15, "shorter player settles lower (%.2f m)" % p._drop)
-	_check(is_equal_approx(p.global_position.y, -p._drop), "rig follows the calibrated ground")
+		p.apply_height_lock()
+	var head_world: float = p.camera.global_position.y
+	# Standing on a chair / going on tiptoes (real head +0.5 m) must NOT move the player model.
+	p.camera.position.y = 2.4
+	for i in 700:
+		p.calibrate(p.camera.position.y, 1.0 / 72.0)
+		p.apply_height_lock()
+	_check(absf(p.camera.global_position.y - head_world) < 0.001, "standing on a chair does not lift the player (head world y %.3f -> %.3f)" % [head_world, p.camera.global_position.y])
+	_check(absf(p._drop - 1.9 * Config.EYE_DROP_FRAC) < 0.02, "calibration is frozen after spawning (ground still %.2f m)" % p._drop)
+	# Crouching does not drop the player model either.
+	p.camera.position.y = 1.0
+	p.apply_height_lock()
+	_check(absf(p.camera.global_position.y - head_world) < 0.001, "crouching does not lower the player")
+	p.camera.position.y = 1.2
 	p.xr_active = false
 
 	# --- 10. Port details: followers stay on the surface, no tunnelling, state is per player.

@@ -41,6 +41,8 @@ var _exhausted: bool = false
 var _turn_ready: bool = true
 var _stand_h: float = 1.6      # estimated standing eye height (auto-calibrated)
 var _drop: float = 0.6         # current ground raise, follows _stand_h
+var _last_offset: float = 0.0
+var _calib_t: float = 0.0       # seconds spent calibrating since the last respawn
 
 
 func _ready() -> void:
@@ -282,6 +284,11 @@ func reset_motion() -> void:
 	vel = Vector3.ZERO
 	pinned = [false, false]
 	loco.reset_pending()
+	if xr_active:
+		_stand_h = maxf(camera.position.y, 1.2)
+		_calib_t = 0.0
+		_drop = clampf(_stand_h * Config.EYE_DROP_FRAC, 0.35, 0.95)
+		_last_offset = _offset()
 	global_position.y = _floor_y()
 
 
@@ -316,6 +323,7 @@ func _process(delta: float) -> void:
 
 	if xr_active:
 		calibrate(camera.position.y, delta)
+		apply_height_lock()
 		var turn_x: float = (right_hand as XRController3D).get_vector2("primary").x
 		_snap_turn(turn_x)
 		var virtual: Array = [_virtual_hand(left_hand.position), _virtual_hand(right_hand.position)]
@@ -359,23 +367,33 @@ func gorilla_step(delta: float, locals: Array) -> void:
 ## reach it with a short reach down instead of a deep bend (this is how Gorilla Tag feels:
 ## you are a shorter, ape-sized body).
 func _floor_y() -> float:
-	return -_drop if xr_active else 0.0
+	return _offset() if xr_active else 0.0
 
 
-## Auto height calibration. Tracks how tall you stand (your highest head height, forgetting very
-## slowly so a short player or someone who started seated settles in), and sets the ground to a
-## fixed fraction of that, so it feels the same for a child and a tall adult.
+## Vertical offset that keeps your VIRTUAL head height fixed above the ground whatever your real
+## head does: stand on a chair, go on tiptoes or crouch and the player model does not move. The
+## only things that move you are your hands pushing off the ground, walls and objects.
+func _offset() -> float:
+	return _stand_h - _drop - camera.position.y
+
+
+## Call once per frame in VR before the locomotion step.
+func apply_height_lock() -> void:
+	var off: float = _offset()
+	global_position.y += off - _last_offset
+	_last_offset = off
+
+
+## Auto height calibration. For the first few seconds after a (re)spawn it learns how tall you
+## stand (your highest head height), then it FREEZES, so standing on a chair afterwards can't
+## change anything. The ground is placed at a fixed fraction of that height.
 func calibrate(head_y: float, delta: float) -> void:
-	if head_y > _stand_h:
-		_stand_h = minf(lerpf(_stand_h, head_y, minf(delta * 8.0, 1.0)), 2.2)
-	else:
-		_stand_h = maxf(_stand_h - Config.CALIB_DECAY * delta, maxf(head_y, 1.0))
+	if _calib_t < Config.CALIB_SECONDS:
+		_calib_t += delta
+		if head_y > _stand_h:
+			_stand_h = minf(lerpf(_stand_h, head_y, minf(delta * 8.0, 1.0)), 2.2)
 	var target: float = clampf(_stand_h * Config.EYE_DROP_FRAC, 0.35, 0.95)
-	var old_floor: float = _floor_y()
-	var grounded: bool = global_position.y <= old_floor + 0.01
 	_drop = move_toward(_drop, target, delta * 0.25)
-	if grounded:
-		global_position.y = _floor_y()
 
 
 func _fly(delta: float) -> void:

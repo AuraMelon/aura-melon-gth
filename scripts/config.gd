@@ -32,7 +32,7 @@ const GROUND_FRICTION := 6.0
 const AIR_DRAG := 0.15
 const SAMPLE_FRAMES := 5
 const EYE_DROP_FRAC := 0.38        # VR only: the ground sits this fraction of your standing eye height above your real floor
-const CALIB_DECAY := 0.01          # m/s the standing-height estimate drifts down when you stay lower
+const CALIB_SECONDS := 6.0         # after a spawn the standing height is learned for this long, then frozen
 const PLAYER_RADIUS := 0.18          # only the head collides with trees and walls; the body has no hitbox
 
 const MONSTER_WANDER_SPEED := 1.6
