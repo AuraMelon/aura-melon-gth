@@ -33,7 +33,6 @@ const AIR_DRAG := 0.15
 const SAMPLE_FRAMES := 5
 const EYE_DROP_FRAC := 0.38        # VR only: the ground sits this fraction of your standing eye height above your real floor
 const CALIB_DECAY := 0.01          # m/s the standing-height estimate drifts down when you stay lower
-const BODY_RADIUS := 0.07          # small torso hitbox (head uses PLAYER_RADIUS)
 const PLAYER_RADIUS := 0.18          # only the head collides with trees and walls; the body has no hitbox
 
 const MONSTER_WANDER_SPEED := 1.6
