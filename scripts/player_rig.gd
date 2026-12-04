@@ -156,8 +156,21 @@ func _build_body() -> void:
 	var torso := MeshInstance3D.new()
 	torso.mesh = torso_mesh
 	torso.material_override = dark
-	torso.position = Vector3(0.0, -0.05, 0.12)
+	torso.position = Vector3(0.0, 0.03, 0.1)
 	_body.add_child(torso)
+
+	# Neck: joins the torso up to the head so the body is one connected piece.
+	var neck_mesh := CylinderMesh.new()
+	neck_mesh.top_radius = 0.075
+	neck_mesh.bottom_radius = 0.1
+	neck_mesh.height = 0.34
+	neck_mesh.radial_segments = 10
+	neck_mesh.rings = 1
+	var neck := MeshInstance3D.new()
+	neck.mesh = neck_mesh
+	neck.material_override = dark
+	neck.position = Vector3(0.0, 0.4, 0.02)
+	_body.add_child(neck)
 
 	var chest_mesh := SphereMesh.new()
 	chest_mesh.radius = 0.17
