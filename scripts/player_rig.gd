@@ -287,7 +287,7 @@ func reset_motion() -> void:
 	if xr_active:
 		_stand_h = maxf(camera.position.y, 1.2)
 		_calib_t = 0.0
-		_drop = clampf(_stand_h * Config.EYE_DROP_FRAC, 0.35, 0.95)
+		_drop = clampf(_stand_h * Config.EYE_DROP_FRAC, 0.35, 1.2)
 		_last_offset = _offset()
 	global_position.y = _floor_y()
 
@@ -392,7 +392,7 @@ func calibrate(head_y: float, delta: float) -> void:
 		_calib_t += delta
 		if head_y > _stand_h:
 			_stand_h = minf(lerpf(_stand_h, head_y, minf(delta * 8.0, 1.0)), 2.2)
-	var target: float = clampf(_stand_h * Config.EYE_DROP_FRAC, 0.35, 0.95)
+	var target: float = clampf(_stand_h * Config.EYE_DROP_FRAC, 0.35, 1.2)
 	_drop = move_toward(_drop, target, delta * 0.25)
 
 
