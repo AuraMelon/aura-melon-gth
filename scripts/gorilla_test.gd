@@ -108,3 +108,25 @@ func _run(p) -> void:
 	for i in 20:
 		_step(p, Vector3(-0.3, 0.05, -0.45 + 0.03 * float(i)), AIR_R)
 	_check(p.head_pos2().length() <= 120.001, "map boundary still holds")
+
+	# --- 8. A natural arm swing with REAL (short) arms reaches the ground and moves you.
+	# Camera is at 1.7 m, so a hand swung forward at knee height (0.75 m) must count as touching.
+	p.reset_motion()
+	p.teleport_to(Vector2(0.0, 30.0))
+	var z_start: float = p.global_position.z
+	var real_l := Vector3(-0.2, 0.75, -0.35)
+	_step_real(p, real_l, Vector3(0.2, 1.1, -0.1))
+	_check(p.pinned[0], "a hand swung down to knee height touches the ground (virtual y %.2f)" % p._virtual_hand(real_l).y)
+	for i in 20:
+		var z: float = lerpf(-0.35, 0.05, float(i + 1) / 20.0)
+		_step_real(p, Vector3(-0.2, 0.75, z), Vector3(0.2, 1.1, -0.1))
+	_check(z_start - p.global_position.z > 0.4, "pulling that hand back 0.4 m moved the player forward %.2f m" % (z_start - p.global_position.z))
+	# A hand held at the hip does not touch anything.
+	p.reset_motion()
+	_step_real(p, Vector3(-0.2, 1.0, -0.1), Vector3(0.2, 1.0, -0.1), 5)
+	_check(not p.pinned[0] and not p.pinned[1], "hands held at the hip don't touch the ground")
+
+
+func _step_real(p, l: Vector3, r: Vector3, n: int = 1) -> void:
+	for i in n:
+		p.gorilla_step(DT, [p._virtual_hand(l), p._virtual_hand(r)])

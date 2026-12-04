@@ -380,7 +380,7 @@ func check_buttons(hands: Array) -> void:
 func _process(delta: float) -> void:
 	_press_cooldown = maxf(0.0, _press_cooldown - delta)
 	if phase == Phase.LOBBY or phase == Phase.COUNTDOWN or phase == Phase.PLAYING:
-		check_buttons([player.left_hand.global_position, player.right_hand.global_position])
+		check_buttons([player.fist_world(0), player.fist_world(1)])
 
 	if phase == Phase.COUNTDOWN:
 		_run_countdown(delta)

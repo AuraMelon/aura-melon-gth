@@ -23,6 +23,7 @@ var sim_sprint: bool = false
 var camera: Camera3D
 var left_hand: Node3D = null
 var right_hand: Node3D = null
+var fists: Array[Node3D] = []       # the visible fists (virtual hands) - these are what touch things
 var hud_anchor: Node3D
 
 # Gorilla locomotion state
@@ -68,6 +69,12 @@ func _ready() -> void:
 	else:
 		left_hand = _make_fake_hand(Vector3(-0.3, 1.0, -0.35))
 		right_hand = _make_fake_hand(Vector3(0.3, 1.0, -0.35))
+	for i in 2:
+		var fist := Node3D.new()
+		fist.name = "FistL" if i == 0 else "FistR"
+		add_child(fist)
+		_add_fist(fist, i == 1)
+		fists.append(fist)
 		hud_anchor = Node3D.new()
 		hud_anchor.position = Vector3(-0.3, -0.22, -0.65)
 		hud_anchor.rotation_degrees = Vector3(70.0, 0.0, 0.0)
@@ -90,7 +97,6 @@ func _make_xr_hand(tracker_name: StringName) -> XRController3D:
 	hand.tracker = tracker_name
 	hand.pose = &"grip"
 	add_child(hand)
-	_add_fist(hand)
 	return hand
 
 
@@ -98,11 +104,10 @@ func _make_fake_hand(local_pos: Vector3) -> Node3D:
 	var hand := Node3D.new()
 	hand.position = local_pos
 	add_child(hand)
-	_add_fist(hand)
 	return hand
 
 
-func _add_fist(hand: Node3D) -> void:
+func _add_fist(hand: Node3D, is_right: bool) -> void:
 	var dark: StandardMaterial3D = _fur(Color(0.1, 0.09, 0.1))
 	var tan: StandardMaterial3D = _fur(Color(0.42, 0.33, 0.26))
 
@@ -134,7 +139,7 @@ func _add_fist(hand: Node3D) -> void:
 	thumb.material_override = tan
 	thumb.position = Vector3(0.0, 0.0, -0.0)
 	thumb.scale = Vector3(1.0, 1.0, 1.6)
-	thumb.position = Vector3(0.075 if hand == right_hand else -0.075, 0.0, -0.05)
+	thumb.position = Vector3(0.075 if is_right else -0.075, 0.0, -0.05)
 	hand.add_child(thumb)
 
 
@@ -196,13 +201,28 @@ func _build_body() -> void:
 		_arms.append(limb)
 
 
+## Your real arms are short, so the virtual fists reach further: a normal swing of the arms
+## down and back is enough to touch the ground. Scaled about the shoulders.
+func _virtual_hand(hand_local: Vector3) -> Vector3:
+	var c: Vector3 = camera.position
+	var shoulder := Vector3(c.x, c.y - 0.22, c.z)
+	return shoulder + (hand_local - shoulder) * Config.ARM_SCALE
+
+
+func fist_world(i: int) -> Vector3:
+	return fists[i].global_position
+
+
 func _update_body() -> void:
+	if not xr_active:
+		for i in 2:
+			fists[i].transform = (left_hand if i == 0 else right_hand).transform
 	var cam_local: Vector3 = camera.position
 	var fwd: Vector3 = -camera.transform.basis.z
 	var yaw: float = atan2(-fwd.x, -fwd.z)
 	_body.position = Vector3(cam_local.x, cam_local.y - 0.55, cam_local.z)
 	_body.rotation = Vector3(0.0, yaw, 0.0)
-	var hands: Array[Node3D] = [left_hand, right_hand]
+	var hands: Array[Node3D] = [fists[0], fists[1]]
 	for i in 2:
 		var sx: float = -1.0 if i == 0 else 1.0
 		var a: Vector3 = _body.position + _body.basis * Vector3(0.3 * sx, 0.18, 0.1)
@@ -277,7 +297,10 @@ func _process(delta: float) -> void:
 	if xr_active:
 		var turn_x: float = (right_hand as XRController3D).get_vector2("primary").x
 		_snap_turn(turn_x)
-		gorilla_step(delta, [left_hand.position, right_hand.position])
+		var virtual: Array = [_virtual_hand(left_hand.position), _virtual_hand(right_hand.position)]
+		for i in 2:
+			fists[i].transform = Transform3D((left_hand if i == 0 else right_hand).transform.basis, virtual[i])
+		gorilla_step(delta, virtual)
 	else:
 		_desktop_move(delta)
 
@@ -329,6 +352,7 @@ func gorilla_step(delta: float, locals: Array) -> void:
 			vel = (sum / float(_history.size())) * Config.JUMP_MULT
 			if vel.length() > Config.MAX_SPEED:
 				vel = vel.normalized() * Config.MAX_SPEED
+			vel.y = minf(vel.y, Config.MAX_JUMP_SPEED)
 		_history.clear()
 		_fly(delta)
 	_constrain()

@@ -21,11 +21,13 @@ const SNAP_TURN_DEG := 30.0
 const DEADZONE := 0.15
 
 # Gorilla-style arm-swing locomotion
-const HAND_RADIUS := 0.12
+const HAND_RADIUS := 0.18
+const ARM_SCALE := 1.9             # virtual fists reach this many times further than your real arms
 const RELEASE_MARGIN := 0.03
 const GRAVITY := 9.8
 const JUMP_MULT := 1.1
 const MAX_SPEED := 7.5
+const MAX_JUMP_SPEED := 4.5        # about a 1 m jump at most
 const GROUND_FRICTION := 6.0
 const AIR_DRAG := 0.15
 const SAMPLE_FRAMES := 5
