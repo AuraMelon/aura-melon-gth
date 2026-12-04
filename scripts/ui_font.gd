@@ -15,12 +15,21 @@ static func font() -> Font:
 
 
 ## Gives the label the scary font and remembers the box (metres) its text must fit in.
-static func setup(l: Label3D, max_w: float, max_h: float) -> void:
+static func setup(l: Label3D, max_w: float, max_h: float, see_range: float = 10.0) -> void:
 	l.font = font()
+	l.visibility_range_end = see_range
 	l.set_meta("fit_w", max_w)
 	l.set_meta("fit_h", max_h)
 	l.set_meta("base_px", l.pixel_size)
 	fit(l)
+
+
+## Makes a sign (every mesh and label under `n`) disappear beyond `see_range` metres.
+static func far_hide(n: Node, see_range: float = 10.0) -> void:
+	if n is GeometryInstance3D:
+		(n as GeometryInstance3D).visibility_range_end = see_range
+	for c in n.get_children():
+		far_hide(c, see_range)
 
 
 static func set_text(l: Label3D, t: String) -> void:

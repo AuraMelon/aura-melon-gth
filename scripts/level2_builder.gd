@@ -296,11 +296,11 @@ func _add_lamps() -> void:
 		var light := OmniLight3D.new()
 		light.light_color = Color(1.0, 0.78, 0.5)
 		light.omni_range = 24.0
-		light.light_energy = 2.6
+		light.light_energy = 1.5
 		light.shadow_enabled = false
 		light.position = Vector3(s.x, 5.5, s.z)
 		root.add_child(light)
-		_lamps.append({"light": light, "mat": bulb_mat, "base": 2.6, "phase": _rng.randf() * 10.0, "dying": i % 4 == 1})
+		_lamps.append({"light": light, "mat": bulb_mat, "base": 1.5, "phase": _rng.randf() * 10.0, "dying": i % 4 == 1})
 
 
 # ------------------------------------------------------------- exit / leave
@@ -320,7 +320,7 @@ func _add_exit() -> void:
 	_mesh(_exit_holder, panel, _glow(Color(0.55, 1.0, 0.65)), Vector3(0.0, 1.8, -0.35))
 	var plate := BoxMesh.new()
 	plate.size = Vector3(2.4, 0.7, 0.1)
-	_mesh(_exit_holder, plate, _metal, Vector3(0.0, 4.5, 0.0))
+	UiFont.far_hide(_mesh(_exit_holder, plate, _metal, Vector3(0.0, 4.5, 0.0)))
 	var label := Label3D.new()
 	label.text = "EXIT"
 	label.pixel_size = 0.008
@@ -387,6 +387,7 @@ func _add_leave_button() -> void:
 	label.position = Vector3(0.0, 1.65, -0.51)
 	UiFont.setup(label, 1.0, 0.32)
 	holder.add_child(label)
+	UiFont.far_hide(holder)
 	leave_button_pos = Config.LEVEL2_CENTER + pos + Vector3(0.0, 1.07, 0.0)
 	_obs(Vector2(pos.x, pos.z), 0.4, 1.0)
 

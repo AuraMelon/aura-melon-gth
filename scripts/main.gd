@@ -193,7 +193,7 @@ func _env_lobby() -> void:
 	var e: Environment = world.environment
 	e.background_color = Color(0.02, 0.015, 0.015)
 	e.ambient_light_color = Color(0.34, 0.29, 0.26)
-	e.ambient_light_energy = 0.9
+	e.ambient_light_energy = 0.4
 	e.fog_light_color = Color(0.05, 0.035, 0.03)
 	e.fog_density = 0.03
 
@@ -202,7 +202,7 @@ func _env_level2() -> void:
 	var e: Environment = world.environment
 	e.background_color = Color(0.015, 0.015, 0.02)
 	e.ambient_light_color = Color(0.5, 0.52, 0.58)
-	e.ambient_light_energy = 1.4
+	e.ambient_light_energy = 0.6
 	e.fog_light_color = Color(0.05, 0.05, 0.06)
 	e.fog_density = 0.016
 

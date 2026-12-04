@@ -66,7 +66,7 @@ func apply_level_environment() -> void:
 		return
 	environment.background_color = Color(0.015, 0.025, 0.05)
 	environment.ambient_light_color = Color(0.28, 0.36, 0.55)
-	environment.ambient_light_energy = 1.3
+	environment.ambient_light_energy = 0.55
 	environment.fog_light_color = Color(0.07, 0.09, 0.14)
 	environment.fog_density = 0.019
 
@@ -162,7 +162,7 @@ func _add_environment(root: Node3D) -> void:
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.fog_enabled = true
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	environment.tonemap_exposure = 1.1
+	environment.tonemap_exposure = 1.0
 	apply_level_environment()
 	var we := WorldEnvironment.new()
 	we.environment = environment
@@ -170,7 +170,7 @@ func _add_environment(root: Node3D) -> void:
 
 	var moon_light := DirectionalLight3D.new()
 	moon_light.light_color = Color(0.5, 0.62, 1.0)
-	moon_light.light_energy = 1.1
+	moon_light.light_energy = 0.45
 	moon_light.shadow_enabled = false
 	moon_light.rotation_degrees = Vector3(-48.0, 28.0, 0.0)
 	root.add_child(moon_light)
@@ -343,6 +343,7 @@ func _add_sign(root: Node3D) -> void:
 	text.position = Vector3(0.0, 2.2, 0.07)
 	UiFont.setup(text, 2.7, 1.25)
 	holder.add_child(text)
+	UiFont.far_hide(holder)
 
 	obstacles.add(Vector2(sign_pos.x, sign_pos.z), 0.3, 2.6)
 
@@ -374,6 +375,7 @@ func _add_exit_button(root: Node3D) -> void:
 	label.position = Vector3(0.0, 1.65, -0.51)
 	UiFont.setup(label, 1.0, 0.32)
 	holder.add_child(label)
+	UiFont.far_hide(holder)
 	exit_button_pos = pos + Vector3(0.0, 1.07, 0.0)
 	obstacles.add(Vector2(pos.x, pos.z), 0.4, 1.0)
 
@@ -768,6 +770,7 @@ func _add_objective_sign(root: Node3D) -> void:
 	_count_label.position = Vector3(0.0, 2.0, 0.07)
 	UiFont.setup(_count_label, 2.3, 1.05)
 	holder.add_child(_count_label)
+	UiFont.far_hide(holder)
 	obstacles.add(Vector2(sign_pos.x, sign_pos.z), 0.3, 2.4)
 
 

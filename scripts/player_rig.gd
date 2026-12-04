@@ -49,6 +49,17 @@ func _ready() -> void:
 	camera.near = 0.05
 	camera.far = 400.0
 	add_child(camera)
+	# Head torch: a soft cone of light from the forehead, bright enough to see by, not to flood the scene.
+	var torch := SpotLight3D.new()
+	torch.name = "HeadTorch"
+	torch.light_color = Color(1.0, 0.93, 0.78)
+	torch.light_energy = 2.2
+	torch.spot_range = 20.0
+	torch.spot_angle = 30.0
+	torch.spot_angle_attenuation = 1.6
+	torch.spot_attenuation = 1.0
+	torch.shadow_enabled = false
+	camera.add_child(torch)
 
 	if xr_active:
 		left_hand = _make_xr_hand(&"left_hand")

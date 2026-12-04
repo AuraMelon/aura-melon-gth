@@ -23,7 +23,7 @@ func _ready() -> void:
 			continue
 		var sz: Vector2 = UiFont.text_size(l)
 		var ok: bool = sz.x <= float(l.get_meta("fit_w")) + 0.001 and sz.y <= float(l.get_meta("fit_h")) + 0.001
-		if l.font != UiFont.font():
+		if l.font != UiFont.font() or l.visibility_range_end < 1.0 or l.visibility_range_end > 15.0:
 			ok = false
 		count += 1
 		if not ok:

@@ -217,7 +217,7 @@ func _add_lamps() -> void:
 		_halo(root, p + Vector3(0.0, 5.66, 0.0), 1.8, Color(1.0, 0.7, 0.35, 0.35))
 		var l := OmniLight3D.new()
 		l.light_color = Color(1.0, 0.78, 0.5)
-		l.light_energy = 1.7
+		l.light_energy = 1.2
 		l.omni_range = 11.0
 		l.omni_attenuation = 1.2
 		l.shadow_enabled = false
@@ -276,7 +276,7 @@ func _add_door() -> void:
 	title.modulate = Color(0.9, 0.8, 0.5)
 	title.outline_modulate = Color(0.05, 0.03, 0.0)
 	title.position = Vector3(0.0, 1.45, 0.26)
-	UiFont.setup(title, 3.2, 1.0)
+	UiFont.setup(title, 3.2, 1.0, 12.0)
 	door.add_child(title)
 
 	# Emergency lamp above the door.
@@ -314,16 +314,17 @@ func _add_pedestal() -> void:
 	label.modulate = Color(1.0, 0.35, 0.28)
 	label.outline_modulate = Color(0.1, 0.0, 0.0)
 	label.position = Vector3(0.0, 0.0, 0.025)
-	UiFont.setup(label, 0.52, 0.17)
+	UiFont.setup(label, 0.52, 0.17, 12.0)
 	plate_holder.add_child(label)
+	UiFont.far_hide(plate_holder, 12.0)
 	_halo(root, Vector3(0.0, 1.15, z), 1.2, Color(1.0, 0.15, 0.1, 0.5))
 
 	# Countdown shown on a sign hanging from the ceiling, facing the entrance.
 	var sign_pos := Vector3(0.0, 3.6, z - 1.6)
 	_mi(root, _cyl(0.02, 0.02, 3.0, 5), _dark, sign_pos + Vector3(-0.5, 1.7, 0.0))
 	_mi(root, _cyl(0.02, 0.02, 3.0, 5), _dark, sign_pos + Vector3(0.5, 1.7, 0.0))
-	_mi(root, _box(1.5, 1.2, 0.1), _dark, sign_pos)
-	_mi(root, _box(1.6, 1.3, 0.06), _metal, sign_pos + Vector3(0.0, 0.0, -0.05))
+	UiFont.far_hide(_mi(root, _box(1.5, 1.2, 0.1), _dark, sign_pos), 12.0)
+	UiFont.far_hide(_mi(root, _box(1.6, 1.3, 0.06), _metal, sign_pos + Vector3(0.0, 0.0, -0.05)), 12.0)
 	countdown_label = Label3D.new()
 	countdown_label.text = ""
 	countdown_label.pixel_size = 0.009
@@ -332,7 +333,7 @@ func _add_pedestal() -> void:
 	countdown_label.modulate = Color(1.0, 0.3, 0.2)
 	countdown_label.outline_modulate = Color(0.1, 0.0, 0.0)
 	countdown_label.position = sign_pos + Vector3(0.0, 0.0, 0.06)
-	UiFont.setup(countdown_label, 1.2, 0.95)
+	UiFont.setup(countdown_label, 1.2, 0.95, 12.0)
 	root.add_child(countdown_label)
 
 	_obs(0.0, z, 0.6, 1.0)
@@ -353,8 +354,9 @@ func _board(pos: Vector3, size: Vector2, text: String, font_px: int, pix: float,
 	l.modulate = col
 	l.outline_modulate = Color(0.0, 0.0, 0.0)
 	l.position = Vector3(0.0, 0.0, 0.07)
-	UiFont.setup(l, size.x * 0.9, size.y * 0.9)
+	UiFont.setup(l, size.x * 0.9, size.y * 0.9, 12.0)
 	holder.add_child(l)
+	UiFont.far_hide(holder, 12.0)
 	return l
 
 
@@ -403,8 +405,9 @@ func _add_posters() -> void:
 		l.modulate = Color(0.8, 0.12, 0.1)
 		l.outline_modulate = Color(0.0, 0.0, 0.0)
 		l.position = Vector3(0.0, -0.55, 0.06)
-		UiFont.setup(l, 1.7, 0.8)
+		UiFont.setup(l, 1.7, 0.8, 12.0)
 		holder.add_child(l)
+		UiFont.far_hide(holder, 12.0)
 
 
 func _add_props() -> void:
@@ -529,7 +532,7 @@ func update(delta: float, counting_down: bool) -> void:
 		# one lamp flickers badly, like in a horror game
 		if i == 2 and fmod(_t, 7.0) > 6.3:
 			f *= 0.15 + 0.85 * absf(sin(_t * 40.0))
-		_lamps[i].light_energy = 1.7 * f
+		_lamps[i].light_energy = 1.2 * f
 		_bulbs[i].albedo_color = Color(1.0, 0.82, 0.5) * clampf(f, 0.2, 1.2)
 	var pulse: float = 0.5 + 0.5 * sin(_t * (9.0 if counting_down else 2.2))
 	_emergency.light_energy = pulse * (3.0 if counting_down else 1.2)
