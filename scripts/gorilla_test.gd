@@ -95,7 +95,7 @@ func _run(p) -> void:
 	p.obstacles.add(tree_pos, 0.4, 3.0)
 	var x0: float = p.global_position.x
 	# Hand at the trunk surface, then pushed into it from the left (local +x is world +x).
-	var surface_x: float = tree_pos.x - 0.4 - 0.12
+	var surface_x: float = tree_pos.x - 0.4 - Config.HAND_RADIUS + 0.01
 	var local_x: float = surface_x - x0 + 0.03
 	_step(p, Vector3(local_x, 1.0, 0.0), AIR_R)
 	_check(p.pinned[0], "fist sticks to a tree trunk")
@@ -116,12 +116,12 @@ func _run(p) -> void:
 	p.reset_motion()
 	p.teleport_to(Vector2(0.0, 30.0))
 	var z_start: float = p.global_position.z
-	var real_l := Vector3(-0.2, 0.2, -0.35)
+	var real_l := Vector3(-0.2, 0.06, -0.35)
 	_step_real(p, real_l, Vector3(0.2, 1.1, -0.1))
 	_check(p.pinned[0], "a hand at ground level (real hand, no scaling) touches the ground (virtual y %.2f)" % p._virtual_hand(real_l).y)
 	for i in 20:
 		var z: float = lerpf(-0.35, 0.05, float(i + 1) / 20.0)
-		_step_real(p, Vector3(-0.2, 0.2, z), Vector3(0.2, 1.1, -0.1))
+		_step_real(p, Vector3(-0.2, 0.06, z), Vector3(0.2, 1.1, -0.1))
 	_check(z_start - p.global_position.z > 0.35, "pulling that hand back 0.4 m moved the player forward %.2f m" % (z_start - p.global_position.z))
 	# A hand held at the hip does not touch anything.
 	p.reset_motion()
