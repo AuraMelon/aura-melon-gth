@@ -128,6 +128,17 @@ func _run(p) -> void:
 	_step_real(p, Vector3(-0.2, 1.0, -0.1), Vector3(0.2, 1.0, -0.1), 5)
 	_check(not p.pinned[0] and not p.pinned[1], "hands held at the hip don't touch the ground")
 
+	# --- 9. VR: the ground is EYE_DROP above the real floor, so fists at their real positions
+	# reach it with a short reach, and a standing player rests at the lowered rig height.
+	p.xr_active = true
+	p.reset_motion()
+	_check(is_equal_approx(p.global_position.y, -Config.EYE_DROP), "VR rig rests %.2f m below the ground plane" % Config.EYE_DROP)
+	_step_real(p, Vector3(-0.2, 0.9, -0.1), Vector3(0.2, 0.9, -0.1), 5)
+	_check(not p.pinned[0] and not p.pinned[1], "VR: hands hanging at the hips don't touch the ground")
+	_step_real(p, Vector3(-0.2, Config.EYE_DROP + 0.05, -0.3), Vector3(0.2, 0.9, -0.1))
+	_check(p.pinned[0], "VR: a hand reaching down to knee height touches the ground")
+	p.xr_active = false
+
 
 func _step_real(p, l: Vector3, r: Vector3, n: int = 1) -> void:
 	for i in n:

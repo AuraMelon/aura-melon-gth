@@ -277,7 +277,7 @@ func reset_motion() -> void:
 	vel = Vector3.ZERO
 	pinned = [false, false]
 	_history.clear()
-	global_position.y = 0.0
+	global_position.y = _floor_y()
 
 
 func rotate_about_head(angle: float) -> void:
@@ -348,8 +348,8 @@ func gorilla_step(delta: float, locals: Array) -> void:
 				pinned[h] = true
 				global_position += push
 
-	if global_position.y < 0.0:
-		global_position.y = 0.0
+	if global_position.y < _floor_y():
+		global_position.y = _floor_y()
 
 	var any_pinned: bool = pinned[0] or pinned[1]
 	if any_pinned:
@@ -371,6 +371,14 @@ func gorilla_step(delta: float, locals: Array) -> void:
 	_constrain()
 
 
+## Height the rig rests at. In VR the rig sits EYE_DROP below the ground, so the ground is that
+## much higher relative to your real floor: your fists, exactly where your real hands are,
+## reach it with a short reach down instead of a deep bend (this is how Gorilla Tag feels:
+## you are a shorter, ape-sized body).
+func _floor_y() -> float:
+	return -Config.EYE_DROP if xr_active else 0.0
+
+
 func _push_for(tracked: Vector3, r: float) -> Vector3:
 	var best: Vector3 = Vector3.ZERO
 	if tracked.y < r:
@@ -388,8 +396,8 @@ func _fly(delta: float) -> void:
 	vel.x *= drag
 	vel.z *= drag
 	global_position += vel * delta
-	if global_position.y <= 0.0:
-		global_position.y = 0.0
+	if global_position.y <= _floor_y():
+		global_position.y = _floor_y()
 		if vel.y < 0.0:
 			vel.y = 0.0
 		var flat := Vector2(vel.x, vel.z).move_toward(Vector2.ZERO, Config.GROUND_FRICTION * delta)

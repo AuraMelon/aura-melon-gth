@@ -31,6 +31,7 @@ const MAX_JUMP_SPEED := 4.5        # about a 1 m jump at most
 const GROUND_FRICTION := 6.0
 const AIR_DRAG := 0.15
 const SAMPLE_FRAMES := 5
+const EYE_DROP := 0.5              # VR only: the ground sits this far above your real floor
 const BODY_RADIUS := 0.07          # small torso hitbox (head uses PLAYER_RADIUS)
 const PLAYER_RADIUS := 0.18          # only the head collides with trees and walls; the body has no hitbox
 
