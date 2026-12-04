@@ -437,6 +437,11 @@ func _constrain() -> void:
 	var fixed: Vector2 = p
 	if obstacles != null:
 		fixed = obstacles.resolve(fixed, Config.PLAYER_RADIUS, c.y)
+		# Small torso hitbox below the head so the body can't pass through trunks, rocks or walls.
+		fixed = obstacles.resolve(fixed, Config.BODY_RADIUS, maxf(c.y - 0.5, 0.0))
+	# The head can't sink into the ground either.
+	if c.y < 0.2:
+		global_position.y += 0.2 - c.y
 	var off: Vector2 = fixed - bound_center
 	if off.length() > bound_radius:
 		fixed = bound_center + off.normalized() * bound_radius
