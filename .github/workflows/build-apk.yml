@@ -1,0 +1,109 @@
+name: Build Quest APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.6.3"
+  VENDORS_VERSION: "5.1.0-stable"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download Godot, export templates and the Quest plugin
+        run: |
+          set -e
+          B=https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable
+          curl -fsSL -o godot.zip $B/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          curl -fsSL -o templates.tpz $B/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+          curl -fsSL -o vendors.zip https://github.com/GodotVR/godot_openxr_vendors/releases/download/${VENDORS_VERSION}/godotopenxrvendorsaddon.zip
+          unzip -q godot.zip -d godot_bin
+          echo "GODOT=$PWD/godot_bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64" >> $GITHUB_ENV
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          unzip -q templates.tpz -d tpl
+          mv tpl/templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
+          unzip -q vendors.zip -d vendors
+          mkdir -p addons
+          cp -r vendors/asset/addons/godotopenxrvendors addons/
+
+      - name: Install the Android SDK pieces Godot needs
+        run: |
+          set -e
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "SDK=$SDK"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "build-tools;36.1.0" "platforms;android-36" "ndk;29.0.14206865" "cmake;3.10.2.4988404"
+          echo "ANDROID_SDK=$SDK" >> $GITHUB_ENV
+
+      - name: Set up the Android build template
+        run: |
+          set -e
+          mkdir -p android/build
+          unzip -q tpl/templates/android_source.zip -d android/build 2>/dev/null || unzip -q ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_source.zip -d android/build
+          touch android/build/.gdignore
+          echo -n "${GODOT_VERSION}.stable" > android/.build_version
+
+      - name: Configure Godot editor settings and signing
+        run: |
+          set -e
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-4.6.tres <<EOT
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_SDK"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          EOT
+          keytool -genkey -v -keystore "$PWD/release.keystore" -alias monsterescape -keyalg RSA -keysize 2048 -validity 10000 -storepass monsterescape -keypass monsterescape -dname "CN=Monster Escape VR,O=AuraMelon,C=GB"
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$PWD/release.keystore" >> $GITHUB_ENV
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=monsterescape" >> $GITHUB_ENV
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=monsterescape" >> $GITHUB_ENV
+
+      - name: Import project
+        run: |
+          "$GODOT" --headless --path . --import || true
+          "$GODOT" --headless --path . --import
+
+      - name: Run the game-rules self-test (safe zone, chase, catch, escape)
+        run: |
+          set -o pipefail
+          for seed in 1 2 3; do
+            "$GODOT" --headless --path . --fixed-fps 60 -- --autotest --seed=$seed | tee test.log
+            grep -q "AUTOTEST PASS" test.log
+          done
+
+      - name: Export the APK
+        run: |
+          mkdir -p build
+          "$GODOT" --headless --path . --export-release "Meta Quest" "$PWD/build/MonsterEscapeVR.apk"
+          ls -la build
+          test -s build/MonsterEscapeVR.apk
+
+      - name: Upload APK as a build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MonsterEscapeVR-apk
+          path: build/MonsterEscapeVR.apk
+
+      - name: Publish APK on the Releases page
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-apk
+          name: Monster Escape VR (latest APK)
+          body: "Sideload MonsterEscapeVR.apk onto a Meta Quest 2, Quest 3 or Quest Pro."
+          files: build/MonsterEscapeVR.apk
+          make_latest: true

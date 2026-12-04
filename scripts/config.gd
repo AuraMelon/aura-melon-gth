@@ -1,0 +1,28 @@
+extends RefCounted
+## Shared tuning values for the whole game. Distances are in metres.
+
+const MAP_RADIUS := 120.0          # playable circular map
+const SAFE_RADIUS := 14.0          # inside this (from the campfire) you are safe
+const MONSTER_KEEP_OUT := 14.3     # the monster can never get closer to the centre than this
+const SPAWN := Vector2(0.0, 6.5)   # (x, z) where the player starts / respawns
+
+const WALK_SPEED := 3.0
+const SPRINT_SPEED := 5.2
+const STAMINA_MAX := 6.0           # seconds of sprint
+const STAMINA_REGEN := 1.0         # per second while not sprinting
+const STAMINA_RESUME := 1.5        # after running dry you need this much before sprinting again
+const SNAP_TURN_DEG := 30.0
+const DEADZONE := 0.15
+const PLAYER_RADIUS := 0.35
+
+const MONSTER_WANDER_SPEED := 1.6
+const MONSTER_CHASE_MIN := 3.4
+const MONSTER_CHASE_MAX := 4.8
+const MONSTER_RAMP_SECONDS := 40.0
+const MONSTER_WINDUP := 1.6
+const MONSTER_RADIUS := 0.5
+const CATCH_DISTANCE := 1.0
+
+const FOG_COLOR := Color(0.03, 0.04, 0.06)
+const SAFE_COLOR := Color(0.25, 1.0, 0.5)
+const DANGER_COLOR := Color(1.0, 0.25, 0.2)
