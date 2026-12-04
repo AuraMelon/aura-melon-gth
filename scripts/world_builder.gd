@@ -3,6 +3,7 @@ extends RefCounted
 ## sway in the wind, rocks, logs, grass, the campfire safe zone, landmarks, stars and fog.
 
 const Config = preload("res://scripts/config.gd")
+const UiFont = preload("res://scripts/ui_font.gd")
 const ObstacleGrid = preload("res://scripts/obstacle_grid.gd")
 const TextureGen = preload("res://scripts/texture_gen.gd")
 const MeshGen = preload("res://scripts/mesh_gen.gd")
@@ -340,6 +341,7 @@ func _add_sign(root: Node3D) -> void:
 	text.modulate = Color(0.95, 0.9, 0.75)
 	text.outline_modulate = Color(0.05, 0.03, 0.02)
 	text.position = Vector3(0.0, 2.2, 0.07)
+	UiFont.setup(text, 2.7, 1.25)
 	holder.add_child(text)
 
 	obstacles.add(Vector2(sign_pos.x, sign_pos.z), 0.3, 2.6)
@@ -370,6 +372,7 @@ func _add_exit_button(root: Node3D) -> void:
 	label.modulate = Color(1.0, 0.75, 0.3)
 	label.outline_modulate = Color(0.05, 0.03, 0.02)
 	label.position = Vector3(0.0, 1.65, -0.51)
+	UiFont.setup(label, 1.0, 0.32)
 	holder.add_child(label)
 	exit_button_pos = pos + Vector3(0.0, 1.07, 0.0)
 	obstacles.add(Vector2(pos.x, pos.z), 0.4, 1.0)
@@ -763,6 +766,7 @@ func _add_objective_sign(root: Node3D) -> void:
 	_count_label.modulate = Color(0.95, 0.9, 0.75)
 	_count_label.outline_modulate = Color(0.05, 0.03, 0.02)
 	_count_label.position = Vector3(0.0, 2.0, 0.07)
+	UiFont.setup(_count_label, 2.3, 1.05)
 	holder.add_child(_count_label)
 	obstacles.add(Vector2(sign_pos.x, sign_pos.z), 0.3, 2.4)
 
@@ -779,9 +783,9 @@ func _update_count_label() -> void:
 	if _count_label == null:
 		return
 	if vent_open:
-		_count_label.text = "VENT OPEN"
+		UiFont.set_text(_count_label, "VENT OPEN")
 	else:
-		_count_label.text = "GENERATORS\n%d / %d" % [generators_on(), generators.size()]
+		UiFont.set_text(_count_label, "GENERATORS\n%d / %d" % [generators_on(), generators.size()])
 
 
 ## Finds a spot with no trees or rocks nearby.

@@ -112,6 +112,12 @@ jobs:
           "$GODOT" --headless --path . --fixed-fps 60 -- --objtest | tee otest.log
           grep -q "OBJTEST PASS" otest.log
 
+      - name: Run the sign text test
+        run: |
+          set -o pipefail
+          "$GODOT" --headless --path . --fixed-fps 60 -- --signtest | tee stest.log
+          grep -q "SIGNTEST PASS" stest.log
+
       - name: Export the APK
         run: |
           mkdir -p build

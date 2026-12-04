@@ -4,6 +4,7 @@ extends RefCounted
 ## rules, creepy posters watch from the walls, and crates and pillars let you practise swinging.
 
 const Config = preload("res://scripts/config.gd")
+const UiFont = preload("res://scripts/ui_font.gd")
 const ObstacleGrid = preload("res://scripts/obstacle_grid.gd")
 const TextureGen = preload("res://scripts/texture_gen.gd")
 const AudioGen = preload("res://scripts/audio_gen.gd")
@@ -68,7 +69,7 @@ func set_active(on: bool) -> void:
 		_drone.play()
 	else:
 		_drone.stop()
-		countdown_label.text = ""
+		UiFont.set_text(countdown_label, "")
 		close_door_instant()
 
 
@@ -275,6 +276,7 @@ func _add_door() -> void:
 	title.modulate = Color(0.9, 0.8, 0.5)
 	title.outline_modulate = Color(0.05, 0.03, 0.0)
 	title.position = Vector3(0.0, 1.45, 0.26)
+	UiFont.setup(title, 3.2, 1.0)
 	door.add_child(title)
 
 	# Emergency lamp above the door.
@@ -312,6 +314,7 @@ func _add_pedestal() -> void:
 	label.modulate = Color(1.0, 0.35, 0.28)
 	label.outline_modulate = Color(0.1, 0.0, 0.0)
 	label.position = Vector3(0.0, 0.0, 0.025)
+	UiFont.setup(label, 0.52, 0.17)
 	plate_holder.add_child(label)
 	_halo(root, Vector3(0.0, 1.15, z), 1.2, Color(1.0, 0.15, 0.1, 0.5))
 
@@ -329,6 +332,7 @@ func _add_pedestal() -> void:
 	countdown_label.modulate = Color(1.0, 0.3, 0.2)
 	countdown_label.outline_modulate = Color(0.1, 0.0, 0.0)
 	countdown_label.position = sign_pos + Vector3(0.0, 0.0, 0.06)
+	UiFont.setup(countdown_label, 1.2, 0.95)
 	root.add_child(countdown_label)
 
 	_obs(0.0, z, 0.6, 1.0)
@@ -349,6 +353,7 @@ func _board(pos: Vector3, size: Vector2, text: String, font_px: int, pix: float,
 	l.modulate = col
 	l.outline_modulate = Color(0.0, 0.0, 0.0)
 	l.position = Vector3(0.0, 0.0, 0.07)
+	UiFont.setup(l, size.x * 0.9, size.y * 0.9)
 	holder.add_child(l)
 	return l
 
@@ -365,7 +370,7 @@ func _add_boards() -> void:
 
 
 func set_stats(runs: int, escapes: int, caught: int) -> void:
-	stats_label.text = "RUNS %d\nESCAPES %d\nCAUGHT %d" % [runs, escapes, caught]
+	UiFont.set_text(stats_label, "RUNS %d\nESCAPES %d\nCAUGHT %d" % [runs, escapes, caught])
 
 
 func _add_posters() -> void:
@@ -398,6 +403,7 @@ func _add_posters() -> void:
 		l.modulate = Color(0.8, 0.12, 0.1)
 		l.outline_modulate = Color(0.0, 0.0, 0.0)
 		l.position = Vector3(0.0, -0.55, 0.06)
+		UiFont.setup(l, 1.7, 0.8)
 		holder.add_child(l)
 
 

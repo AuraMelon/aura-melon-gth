@@ -5,6 +5,7 @@ extends RefCounted
 ## wander inside its radius.
 
 const Config = preload("res://scripts/config.gd")
+const UiFont = preload("res://scripts/ui_font.gd")
 const ObstacleGrid = preload("res://scripts/obstacle_grid.gd")
 const TextureGen = preload("res://scripts/texture_gen.gd")
 const AudioGen = preload("res://scripts/audio_gen.gd")
@@ -328,6 +329,7 @@ func _add_exit() -> void:
 	label.modulate = Color(0.55, 1.0, 0.65)
 	label.outline_modulate = Color(0.0, 0.05, 0.0)
 	label.position = Vector3(0.0, 4.5, 0.07)
+	UiFont.setup(label, 2.1, 0.55)
 	_exit_holder.add_child(label)
 	_mesh(_exit_holder, _cyl(0.15, 0.15, 9.0, 8), _beam_mat(Color(0.3, 1.0, 0.45)), Vector3(0.0, 4.5, -0.2))
 	_exit_light = OmniLight3D.new()
@@ -383,6 +385,7 @@ func _add_leave_button() -> void:
 	label.modulate = Color(1.0, 0.75, 0.3)
 	label.outline_modulate = Color(0.05, 0.03, 0.02)
 	label.position = Vector3(0.0, 1.65, -0.51)
+	UiFont.setup(label, 1.0, 0.32)
 	holder.add_child(label)
 	leave_button_pos = Config.LEVEL2_CENTER + pos + Vector3(0.0, 1.07, 0.0)
 	_obs(Vector2(pos.x, pos.z), 0.4, 1.0)

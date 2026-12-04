@@ -9,6 +9,7 @@ extends Node3D
 ##   - if it catches you, you wake up back at the start of the level
 
 const Config = preload("res://scripts/config.gd")
+const UiFont = preload("res://scripts/ui_font.gd")
 const WorldBuilder = preload("res://scripts/world_builder.gd")
 const LobbyBuilder = preload("res://scripts/lobby_builder.gd")
 const Level2Builder = preload("res://scripts/level2_builder.gd")
@@ -94,6 +95,10 @@ func _ready() -> void:
 		var ltest = load("res://scripts/lobby_test.gd").new()
 		ltest.main = self
 		add_child(ltest)
+	if "--signtest" in args:
+		var stest = load("res://scripts/sign_test.gd").new()
+		stest.main = self
+		add_child(stest)
 	if "--objtest" in args:
 		var otest = load("res://scripts/objective_test.gd").new()
 		otest.main = self
@@ -385,13 +390,13 @@ func _run_countdown(delta: float) -> void:
 	var tick: int = ceili(countdown_left)
 	if tick != _last_tick and tick >= 1:
 		_last_tick = tick
-		lobby.countdown_label.text = str(tick)
+		UiFont.set_text(lobby.countdown_label, str(tick))
 		lobby.beep(520.0 + float(Config.COUNTDOWN_SECONDS - tick) * 90.0)
 	if not _door_opened and countdown_left <= 2.6:
 		_door_opened = true
 		lobby.open_door(2.4, get_tree())
 	if countdown_left <= 0.0:
-		lobby.countdown_label.text = "GO"
+		UiFont.set_text(lobby.countdown_label, "GO")
 		_begin_launch()
 
 
