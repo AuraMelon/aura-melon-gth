@@ -15,6 +15,7 @@ const LobbyBuilder = preload("res://scripts/lobby_builder.gd")
 const Weather = preload("res://scripts/weather.gd")
 const Level2Builder = preload("res://scripts/level2_builder.gd")
 const PlayerRig = preload("res://scripts/player_rig.gd")
+const Mirror = preload("res://scripts/mirror.gd")
 const Monster = preload("res://scripts/monster.gd")
 const AudioGen = preload("res://scripts/audio_gen.gd")
 
@@ -27,6 +28,7 @@ var phase: int = Phase.LOBBY
 var level_root: Node3D
 var world = null
 var lobby = null
+var mirror = null
 var level2 = null
 var weather = null
 var level_num: int = 1
@@ -67,6 +69,11 @@ func _ready() -> void:
 
 	lobby = LobbyBuilder.new()
 	lobby.build(self)
+	# A mirror beside the spawn, angled to face it.
+	mirror = Mirror.new()
+	mirror.build(lobby.root, Vector3(-2.3, 0.0, 5.6), atan2(2.3, 2.9))
+	for post: Vector2 in mirror.post_positions():
+		lobby.obstacles.add(post, 0.45, 5.0)
 	level2 = Level2Builder.new()
 	level2.build(self)
 	weather = Weather.new()
@@ -397,6 +404,7 @@ func _process(delta: float) -> void:
 	if phase == Phase.COUNTDOWN:
 		_run_countdown(delta)
 	lobby.update(delta, phase == Phase.COUNTDOWN)
+	mirror.update(player, lobby.root.visible)
 	level2.update(delta)
 	weather.global_position = player.camera.global_position
 

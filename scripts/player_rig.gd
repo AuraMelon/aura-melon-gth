@@ -91,17 +91,17 @@ func _ready() -> void:
 # hand lands exactly on your fist, the hand takes the controller's rotation and the fingers curl with
 # the grip button.
 
-const APE_PATH := "res://models/player_ape.glb"
-const APE_EYE := Vector3(0.0, 0.515, 0.10)     # where the eyes would be, in the model's own space
-const APE_PALM := 0.075                        # wrist -> palm centre (the controller grip sits in the palm)
-const APE_MAX_STRETCH := 1.35
+const PlayerApe = preload("res://scripts/player_ape.gd")
+const APE_PATH := "res://models/player_ape.glb"                  # first person: no head (the headset is the head)
+const APE_MIRROR_PATH := "res://models/player_ape_mirror.glb"    # full ape, only the lobby mirror camera sees it
+const LAYER_MIRROR := 2          # visual layer 2 (bit value 2): the mirror's ape
+const LAYER_FIRST := 4           # visual layer 3 (bit value 4): your own headless ape
 
-var _ape: Node3D = null
-var _sk: Skeleton3D = null
-var _bi: Dictionary = {}
-var _rest_g: Dictionary = {}                   # bone name -> global rest transform (model space)
+var ape = null                   # first-person ape
+var ape_mirror = null            # mirrored copy with a head
 var _yaw: float = 0.0
 var _curl: Array[float] = [0.0, 0.0]
+var _support: float = 0.0       # height of the barrel / wall top you are standing on
 
 
 func _make_xr_hand(tracker_name: StringName) -> XRController3D:
@@ -120,105 +120,23 @@ func _make_fake_hand(local_pos: Vector3) -> Node3D:
 
 
 func _build_body() -> void:
-	var scene: PackedScene = load(APE_PATH) as PackedScene
-	if scene == null:
-		push_warning("player ape model missing")
-		return
-	_ape = scene.instantiate() as Node3D
-	add_child(_ape)
-	var found: Array = _ape.find_children("*", "Skeleton3D", true, false)
-	if found.is_empty():
-		return
-	_sk = found[0] as Skeleton3D
-	for i in _sk.get_bone_count():
-		_bi[_sk.get_bone_name(i)] = i
-		_rest_g[_sk.get_bone_name(i)] = _sk.get_bone_global_rest(i)
-	for m in _ape.find_children("*", "MeshInstance3D", true, false):
-		var mi := m as MeshInstance3D
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.extra_cull_margin = 2.0
+	ape = PlayerApe.new()
+	if not ape.build(self, APE_PATH, Vector3(0.0, 0.515, 0.10), LAYER_FIRST, false):
+		ape = null
+	ape_mirror = PlayerApe.new()
+	if ape_mirror.build(self, APE_MIRROR_PATH, Vector3(0.0, 0.515, 0.20), LAYER_MIRROR, true):
+		ape_mirror.set_shown(false)
+	else:
+		ape_mirror = null
+	# Your own eyes never see the mirror ape (its head would be around the camera); the mirror camera
+	# never sees the headless one.
+	camera.cull_mask = 0xFFFFF & ~LAYER_MIRROR
 
 
-func _set_bone(name: String, rot: Basis, scl: float) -> void:
-	var i: int = _bi[name]
-	_sk.set_bone_pose_rotation(i, rot.orthonormalized().get_rotation_quaternion())
-	_sk.set_bone_pose_scale(i, Vector3(scl, scl, scl))
-
-
-## Two-bone arm IK in model space for one hand. i: 0 = left controller, 1 = right controller.
-## The model faces +Z while the player faces -Z, so the model's +X side ("R") is the player's left.
-func _solve_arm(i: int) -> void:
-	var sfx: String = "R" if i == 0 else "L"
-	var side_x: float = 1.0 if i == 0 else -1.0
-	var k: float = -1.0 if i == 0 else 1.0                        # hand chirality
-	var ctrl: Node3D = left_hand if i == 0 else right_hand
-	var m: Basis = _ape.transform.basis
-	var inv: Transform3D = _ape.transform.affine_inverse()
-	var cb: Basis = ctrl.transform.basis.orthonormalized()
-	var fg: Vector3 = -cb.z                                       # fingers
-	var th: Vector3 = cb.y                                        # thumb
-	var bt: Basis = m.inverse() * Basis(th, fg, th.cross(fg) * k)
-	var hand_rest: Transform3D = _rest_g["hand_" + sfx]
-	var d_r: Vector3 = hand_rest.basis.y.normalized()
-	var th_r: Vector3 = (_rest_g["thumb_1_" + sfx] as Transform3D).origin - hand_rest.origin
-	th_r = (th_r - d_r * th_r.dot(d_r)).normalized()
-	var bm: Basis = Basis(th_r, d_r, th_r.cross(d_r) * k)
-	var rot: Basis = (bt * bm.transposed()).orthonormalized()
-	var bh: Basis = rot * hand_rest.basis                         # wanted global hand orientation
-	var fing_dir: Vector3 = (bh.y).normalized()
-	var wrist: Vector3 = inv * (fists[i].position) - fing_dir * APE_PALM
-
-	var ua_r: Transform3D = _rest_g["upper_arm_" + sfx]
-	var fa_r: Transform3D = _rest_g["forearm_" + sfx]
-	var s_pt: Vector3 = ua_r.origin
-	var l1: float = (fa_r.origin - s_pt).length()
-	var l2: float = (hand_rest.origin - fa_r.origin).length()
-	var to: Vector3 = wrist - s_pt
-	var dist: float = to.length()
-	if dist < 0.01:
-		return
-	var dir: Vector3 = to / dist
-	var st: float = clampf(dist / ((l1 + l2) * 0.998), 1.0, APE_MAX_STRETCH)
-	var a1: float = l1 * st
-	var a2: float = l2 * st
-	var dc: float = clampf(dist, absf(a1 - a2) + 0.002, a1 + a2 - 0.001)
-	var along: float = (a1 * a1 - a2 * a2 + dc * dc) / (2.0 * dc)
-	var h: float = sqrt(maxf(a1 * a1 - along * along, 0.0))
-	var hint := Vector3(side_x * 0.5, -0.45, -0.75)               # elbows go back, out and down
-	var pole: Vector3 = hint - dir * hint.dot(dir)
-	if pole.length() < 0.01:
-		pole = Vector3.DOWN
-	pole = pole.normalized()
-	var elbow: Vector3 = s_pt + dir * along + pole * h
-	var wrist_pt: Vector3 = wrist
-	if dist > a1 + a2:
-		wrist_pt = s_pt + dir * (a1 + a2)
-
-	var sh_b: Basis = (_rest_g["shoulder_" + sfx] as Transform3D).basis
-	var bu: Basis = Basis(Quaternion(ua_r.basis.y.normalized(), (elbow - s_pt).normalized())) * ua_r.basis
-	_set_bone("upper_arm_" + sfx, sh_b.transposed() * bu, st)
-	var bf: Basis = Basis(Quaternion(fa_r.basis.y.normalized(), (wrist_pt - elbow).normalized())) * fa_r.basis
-	_set_bone("forearm_" + sfx, bu.transposed() * bf, 1.0)
-	_set_bone("hand_" + sfx, bf.transposed() * bh, 1.0 / st)
-
-	# Fingers curl toward the palm with the grip button.
-	var g: float = _curl[i]
-	var palm_n: Vector3 = (th_r.cross(d_r) * k)
-	var sgn: float = signf(palm_n.dot(hand_rest.basis.z))
-	if sgn == 0.0:
-		sgn = 1.0
-	for f in ["index", "middle"]:
-		var amts: Array = [0.9, 1.1, 0.8]
-		for j in 3:
-			_curl_bone("%s_%d_%s" % [f, j + 1, sfx], float(amts[j]) * g * sgn)
-	_curl_bone("thumb_1_" + sfx, 0.5 * g * sgn)
-	_curl_bone("thumb_2_" + sfx, 0.7 * g * sgn)
-
-
-func _curl_bone(name: String, ang: float) -> void:
-	var i: int = _bi[name]
-	var q: Quaternion = _sk.get_bone_rest(i).basis.get_rotation_quaternion()
-	_sk.set_bone_pose_rotation(i, q * Quaternion(Vector3.RIGHT, ang))
+## The lobby mirror asks for its ape to be shown only while the mirror is being drawn.
+func set_mirror_ape(on: bool) -> void:
+	if ape_mirror != null:
+		ape_mirror.set_shown(on)
 
 
 ## Your real arms are short, so the virtual fists reach further: a normal swing of the arms
@@ -237,20 +155,20 @@ func _update_body() -> void:
 	if not xr_active:
 		for i in 2:
 			fists[i].transform = (left_hand if i == 0 else right_hand).transform
-	if _ape == null or _sk == null:
+	if ape == null:
 		return
 	var fwd: Vector3 = -camera.transform.basis.z
 	if Vector2(fwd.x, fwd.z).length() > 0.25:
 		_yaw = atan2(-fwd.x, -fwd.z)
-	var rot := Basis(Vector3.UP, _yaw + PI)
-	_ape.transform = Transform3D(rot, camera.position - rot * APE_EYE)
 	for i in 2:
 		var ctrl: Node3D = left_hand if i == 0 else right_hand
 		var target: float = 0.0
 		if xr_active:
 			target = clampf((ctrl as XRController3D).get_float("grip"), 0.0, 1.0)
 		_curl[i] = move_toward(_curl[i], target, 0.2)
-		_solve_arm(i)
+	ape.update(self, _yaw, _curl)
+	if ape_mirror != null and ape_mirror.node.visible:
+		ape_mirror.update(self, _yaw, _curl)
 
 
 # ----------------------------------------------------------------- helpers
@@ -318,6 +236,7 @@ func _process(delta: float) -> void:
 func _process_move(delta: float) -> void:
 	if not enabled:
 		return
+	_update_support()
 
 	if xr_active:
 		calibrate(camera.position.y, delta)
@@ -365,7 +284,23 @@ func gorilla_step(delta: float, locals: Array) -> void:
 ## reach it with a short reach down instead of a deep bend (this is how Gorilla Tag feels:
 ## you are a shorter, ape-sized body).
 func _floor_y() -> float:
+	return _base_floor() + _support
+
+
+func _base_floor() -> float:
 	return _offset() if xr_active else 0.0
+
+
+## Barrels, crates, walls and rocks are solid on top: if your feet are at (or just under) the top
+## of one and your head is over it, you stand on it instead of sinking into it.
+func _update_support() -> void:
+	if obstacles == null:
+		_support = 0.0
+		return
+	var feet: float = global_position.y - _base_floor()
+	var c: Vector3 = camera.global_position
+	var top: float = obstacles.surface_at(Vector2(c.x, c.z), feet + 0.3, 0.05)
+	_support = maxf(top, 0.0)
 
 
 ## Vertical offset that keeps your VIRTUAL head height fixed above the ground whatever your real

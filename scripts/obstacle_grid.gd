@@ -63,6 +63,30 @@ func resolve(p: Vector2, body_radius: float, y: float = 0.0) -> Vector2:
 	return out
 
 
+## Tallest obstacle you can stand or put a hand on (trees and pylons are not climbable).
+const STAND_MAX_H := 4.5
+
+
+## Height of the highest standable obstacle top under point p that is not above y_max,
+## or -1e9 when there is none. Barrel, crate, wall and rock tops are solid surfaces.
+func surface_at(p: Vector2, y_max: float, margin: float = 0.0) -> float:
+	var best: float = -1.0e9
+	var k: Vector2i = _key(p)
+	for dx in range(-1, 2):
+		for dy in range(-1, 2):
+			var kk := Vector2i(k.x + dx, k.y + dy)
+			if not _cells.has(kk):
+				continue
+			var arr: Array = _cells[kk]
+			for idx: int in arr:
+				var top: float = _hgt[idx]
+				if top < 0.0 or top > STAND_MAX_H or top > y_max:
+					continue
+				if p.distance_to(_pos[idx]) < _rad[idx] + margin and top > best:
+					best = top
+	return best
+
+
 ## Steering vector that bends a path heading in `dir` around obstacles within `look` metres ahead.
 func avoidance(p: Vector2, dir: Vector2, look: float) -> Vector2:
 	var steer: Vector2 = Vector2.ZERO
@@ -137,7 +161,7 @@ func sweep_sphere(start: Vector3, r: float, motion: Vector3) -> Dictionary:
 			var arr: Array = _cells[kk]
 			for idx: int in arr:
 				var top: float = _hgt[idx]
-				if top < -500.0 or start.y > top + r:
+				if top < -500.0 or (start.y >= top and top <= STAND_MAX_H) or start.y > top + r:
 					continue
 				var c: Vector2 = _pos[idx]
 				var big_r: float = _rad[idx] + r

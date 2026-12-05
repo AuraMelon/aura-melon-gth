@@ -113,6 +113,28 @@ func _run(p) -> void:
 		_step(p, Vector3(-0.3, 0.05, -0.45 + 0.03 * float(i)), AIR_R)
 	_check(p.head_pos2().length() <= Config.MAP_RADIUS + 0.001, "map boundary still holds")
 
+	# --- 7b. Barrels, walls and rocks are solid on top: you can stand on one and your hands
+	# rest on the top instead of getting stuck inside it.
+	p.reset_motion()
+	p.teleport_to(Vector2(0.0, 60.0))
+	p.obstacles.add(Vector2(0.0, 60.0), 0.5, 1.0)
+	p.global_position.y = 1.0
+	for i in 5:
+		p._update_support()
+		_step(p, Vector3(-0.3, 0.9, -0.2), AIR_R)
+	_check(p.global_position.y > 0.99, "standing over a 1 m barrel top keeps you on top of it (y %.2f)" % p.global_position.y)
+	_step(p, Vector3(0.0, 0.3, 0.0), AIR_R)
+	_step(p, Vector3(0.0, -0.02, 0.0), AIR_R)
+	_check(p.pinned[0] and p.loco.follower[0].y > 1.07, "a fist pressed on the barrel top rests on it (y %.2f)" % p.loco.follower[0].y)
+	var fx0: float = p.loco.follower[0].x
+	for i in 10:
+		p._update_support()
+		_step(p, Vector3(0.0 + 0.03 * float(i + 1), -0.02, 0.0), AIR_R)
+	_check(p.global_position.y > 0.99 and p.loco.follower[0].y > 1.07, "pulling across the barrel top does not sink the hand")
+	p.global_position += Vector3(2.0, 0.0, 0.0)      # walk off the edge
+	p._update_support()
+	_check(p._support == 0.0, "off the edge there is no support")
+
 	# --- 8. A natural arm swing with REAL (short) arms reaches the ground and moves you.
 	# Fists are exactly where the real hands are, so the hand must really be down at the floor.
 	p.reset_motion()

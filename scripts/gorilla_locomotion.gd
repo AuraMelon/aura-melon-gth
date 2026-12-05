@@ -199,14 +199,19 @@ func _iterative_cast(start: Vector3, r: float, motion: Vector3, single_hand: boo
 func _collisions_cast(start: Vector3, r: float, motion: Vector3, precision: float) -> Dictionary:
 	var best_t: float = 2.0
 	var normal: Vector3 = Vector3.UP
-	# ground plane
-	# A hand that is already touching only counts if it keeps pushing into the ground.
-	var end_y: float = start.y + motion.y
-	if end_y - r < ground_y:
-		if start.y - r <= ground_y:
+	# ground plane, and the tops of barrels, walls and rocks the hand is above
+	var y0: float = start.y - r
+	var g0: float = ground_y
+	var g1: float = ground_y
+	if obstacles != null:
+		g0 = maxf(g0, obstacles.surface_at(Vector2(start.x, start.z), y0 + 0.03))
+		g1 = maxf(g1, obstacles.surface_at(Vector2(start.x + motion.x, start.z + motion.z), y0 + 0.03))
+	var end_y: float = start.y + motion.y - r
+	if end_y < g1:
+		if y0 <= g0:
 			best_t = 0.0
-		elif motion.y < 0.0:
-			best_t = (start.y - r - ground_y) / -motion.y
+		elif (g1 - g0) - motion.y > 0.00001:
+			best_t = clampf((y0 - g0) / ((g1 - g0) - motion.y), 0.0, 1.0)
 		normal = Vector3.UP
 	if obstacles != null:
 		var s: Dictionary = obstacles.sweep_sphere(start, r, motion)
@@ -217,7 +222,7 @@ func _collisions_cast(start: Vector3, r: float, motion: Vector3, precision: floa
 		return {"hit": false, "pos": Vector3.ZERO, "normal": Vector3.UP}
 	var pos: Vector3 = start + motion * best_t
 	if normal == Vector3.UP:
-		pos.y = maxf(pos.y, ground_y + r)
+		pos.y = maxf(pos.y, g1 + r if best_t > 0.0 else g0 + r)
 	pos += normal * 0.0005
 	return {"hit": true, "pos": pos, "normal": normal}
 
