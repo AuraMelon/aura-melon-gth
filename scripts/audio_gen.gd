@@ -224,3 +224,21 @@ static func catch_sting() -> AudioStreamWAV:
 		var boom: float = sin(TAU * (52.0 - t * 12.0) * t) * exp(-t * 1.8) * 1.0
 		out[i] = clampf((crash + wail + boom) * clampf((seconds - t) / 0.4, 0.0, 1.0), -1.0, 1.0)
 	return _to_stream(out, false)
+
+
+## A heavy "bonk" for the owner's ban hammer.
+static func bonk() -> AudioStreamWAV:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	var n: int = int(RATE * 0.7)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var lp: float = 0.0
+	for i in n:
+		var t: float = float(i) / float(RATE)
+		lp += (rng.randf_range(-1.0, 1.0) - lp) * 0.35
+		var thud: float = sin(TAU * (130.0 - t * 90.0) * t) * exp(-t * 7.0)
+		var ring: float = sin(TAU * 880.0 * t) * exp(-t * 14.0) * 0.4 + sin(TAU * 1320.0 * t) * exp(-t * 18.0) * 0.25
+		var snap: float = lp * exp(-t * 60.0) * 0.8
+		out[i] = clampf((thud + ring + snap) * 0.9, -1.0, 1.0)
+	return _to_stream(out, false)

@@ -16,6 +16,7 @@ const Weather = preload("res://scripts/weather.gd")
 const Level2Builder = preload("res://scripts/level2_builder.gd")
 const PlayerRig = preload("res://scripts/player_rig.gd")
 const Mirror = preload("res://scripts/mirror.gd")
+const OwnerMod = preload("res://scripts/owner_mod.gd")
 const Monster = preload("res://scripts/monster.gd")
 const AudioGen = preload("res://scripts/audio_gen.gd")
 
@@ -29,6 +30,7 @@ var level_root: Node3D
 var world = null
 var lobby = null
 var mirror = null
+var owner_mod = null
 var level2 = null
 var weather = null
 var level_num: int = 1
@@ -92,6 +94,9 @@ func _ready() -> void:
 
 	_build_camera_overlays()
 	_build_audio()
+	owner_mod = OwnerMod.new()
+	owner_mod.main = self
+	add_child(owner_mod)
 
 	enter_lobby()
 	print("Startup built in %d ms" % (Time.get_ticks_msec() - t0))
@@ -101,6 +106,10 @@ func _ready() -> void:
 		var test = load("res://scripts/autotest.gd").new()
 		test.main = self
 		add_child(test)
+	if "--ownertest" in args:
+		var otest = load("res://scripts/owner_test.gd").new()
+		otest.main = self
+		add_child(otest)
 	if "--gorillatest" in args:
 		var gtest = load("res://scripts/gorilla_test.gd").new()
 		gtest.main = self
@@ -207,6 +216,22 @@ func _fade_to(alpha: float, seconds: float) -> Tween:
 
 
 # ------------------------------------------------------------- environments
+
+## Puts the right lighting back for where the player is (after the owner's full-bright).
+func restore_environment() -> void:
+	if phase == Phase.PLAYING and level_num == 1:
+		world.apply_level_environment()
+	elif phase == Phase.PLAYING and level_num == 2:
+		_env_level2()
+	else:
+		_env_lobby()
+
+
+func current_spawn() -> Vector2:
+	if phase == Phase.PLAYING:
+		return Config.SPAWN if level_num == 1 else level2.spawn_world()
+	return lobby.spawn_world()
+
 
 func _env_lobby() -> void:
 	var e: Environment = world.environment
@@ -443,7 +468,7 @@ func _run_level(delta: float, head: Vector2) -> void:
 			_finish_level2()
 			return
 
-	if not is_caught:
+	if not is_caught and not owner_mod.freeze_monster:
 		monster.update_ai(delta, head, player_safe)
 
 	_update_heartbeat(head)
@@ -477,7 +502,7 @@ func _on_gave_up() -> void:
 
 
 func _on_caught() -> void:
-	if is_caught:
+	if is_caught or owner_mod.god:
 		return
 	is_caught = true
 	_scare.stop()

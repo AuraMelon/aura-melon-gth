@@ -103,6 +103,11 @@ var _yaw: float = 0.0
 var _curl: Array[float] = [0.0, 0.0]
 var _support: float = 0.0       # height of the barrel / wall top you are standing on
 
+# Owner mods
+var fly_mode: bool = false
+var fly_speed: float = 6.0
+var noclip: bool = false
+
 
 func _make_xr_hand(tracker_name: StringName) -> XRController3D:
 	var hand := XRController3D.new()
@@ -243,6 +248,12 @@ func _process_move(delta: float) -> void:
 		apply_height_lock()
 		var turn_x: float = (right_hand as XRController3D).get_vector2("primary").x
 		_snap_turn(turn_x)
+		if fly_mode:
+			_fly_move(delta, (left_hand as XRController3D).get_vector2("primary"))
+			for i in 2:
+				fists[i].transform = (left_hand if i == 0 else right_hand).transform
+			loco.reset_pending()
+			return
 		var virtual: Array = [_virtual_hand(left_hand.position), _virtual_hand(right_hand.position)]
 		gorilla_step(delta, virtual)
 		# The visible fists are the hand followers: they stay on the surface they touched.
@@ -250,6 +261,20 @@ func _process_move(delta: float) -> void:
 			fists[i].transform = Transform3D((left_hand if i == 0 else right_hand).transform.basis, to_local(loco.follower[i]))
 	else:
 		_desktop_move(delta)
+
+
+## Owner fly: the left stick moves you where you look, no gravity, no hand physics.
+func _fly_move(delta: float, stick: Vector2) -> void:
+	var b: Basis = camera.global_transform.basis
+	var dir: Vector3 = (-b.z * stick.y + b.x * stick.x)
+	if dir.length() > 1.0:
+		dir = dir.normalized()
+	vel = Vector3.ZERO
+	loco.velocity = Vector3.ZERO
+	global_position += dir * fly_speed * delta
+	if global_position.y < _floor_y():
+		global_position.y = _floor_y()
+	_constrain()
 
 
 func _snap_turn(turn_x: float) -> void:
@@ -363,6 +388,9 @@ func _desktop_move(delta: float) -> void:
 			turn_x = 1.0
 		want_sprint = want_sprint or Input.is_key_pressed(KEY_SHIFT)
 		stick = stick.limit_length(1.0)
+		if fly_mode:
+			_fly_move(delta, stick)
+			return
 	if stick.length() < Config.DEADZONE:
 		stick = Vector2.ZERO
 	_snap_turn(turn_x)
@@ -396,7 +424,8 @@ func _constrain() -> void:
 	var p := Vector2(c.x, c.z)
 	var fixed: Vector2 = p
 	if obstacles != null:
-		fixed = obstacles.resolve(fixed, Config.PLAYER_RADIUS, c.y)
+		if not noclip:
+			fixed = obstacles.resolve(fixed, Config.PLAYER_RADIUS, c.y)
 		# The torso has no hitbox: only the head (here) and the hands collide.
 	var off: Vector2 = fixed - bound_center
 	if off.length() > bound_radius:

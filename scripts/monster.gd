@@ -26,6 +26,8 @@ var keep_out: float = Config.MONSTER_KEEP_OUT
 var spawn_range: Vector2 = Vector2(80.0, 150.0)
 var wander_range: Vector2 = Vector2(50.0, 185.0)
 
+var banished_t: float = 0.0     # owner's ban hammer: gone for this many seconds
+
 var _rng := RandomNumberGenerator.new()
 var _target: Vector2 = Vector2.ZERO
 var _timer: float = 0.0
@@ -88,9 +90,39 @@ func reset() -> void:
 	_apply_transform()
 
 
+## Owner ban hammer: sends it away for `seconds` (it is hidden and does nothing meanwhile).
+func banish(seconds: float) -> void:
+	banished_t = seconds
+	state = State.LURK
+	current_speed = 0.0
+	_roar_player.stop()
+	visible = false
+
+
+## Owner mod: drops it in front of you, already hunting.
+func summon(player2: Vector2) -> void:
+	banished_t = 0.0
+	visible = true
+	var a: float = _rng.randf() * TAU
+	pos2 = player2 + Vector2(cos(a), sin(a)) * 22.0
+	_last_pos = pos2
+	state = State.WINDUP
+	_timer = Config.MONSTER_WINDUP
+	_roar_player.play()
+	chase_started.emit()
+	_apply_transform()
+
+
 ## Called every frame by the game. player2 is the player's head on the ground plane.
 func update_ai(delta: float, player2: Vector2, player_safe: bool) -> void:
 	_moving = false
+	if banished_t > 0.0:
+		banished_t -= delta
+		if banished_t <= 0.0:
+			banished_t = 0.0
+			visible = true
+			reset()
+		return
 	var dist_to_player: float = pos2.distance_to(player2)
 	var spotted: bool = (not player_safe) and dist_to_player < Config.MONSTER_DETECT_RADIUS
 	match state:
