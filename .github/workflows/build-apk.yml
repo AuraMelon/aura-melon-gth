@@ -135,7 +135,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
-          name: Monster Escape VR (latest APK)
+          name: Modded by Aura Melon (latest APK)
           body: "Sideload MonsterEscapeVR.apk onto a Meta Quest 2, Quest 3 or Quest Pro."
           files: build/MonsterEscapeVR.apk
           make_latest: true
