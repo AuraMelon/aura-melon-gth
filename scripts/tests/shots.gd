@@ -21,6 +21,31 @@ func _ready() -> void:
 	main.go_town(false)
 	p.camera.rotation.x = 0.0
 	await _shot("yard")
+	# a remote player avatar standing in the yard, waving
+	var RP = load("res://scripts/net/remote_player.gd")
+	var rp = RP.new()
+	main.add_child(rp)
+	rp.set_color(4)
+	var sp2: Vector3 = main.town.spawn
+	var hpos := Vector3(sp2.x - 2.5, 1.5, sp2.z - 1.0)
+	var hb := Basis(Vector3.UP, PI)
+	var pose := {"head": Transform3D(hb, hpos), "left": Transform3D(hb, hpos + Vector3(-0.35, 0.2, -0.3)), "right": Transform3D(hb, hpos + Vector3(0.4, 0.5, -0.2)), "gl": 0.0, "gr": 1.0, "area": 1, "color": 4}
+	rp.apply(pose, 0.0)
+	rp.apply(pose, 0.1)
+	p.teleport_to(Vector2(hpos.x, hpos.z - 2.4), 0.0)
+	var dr: Vector3 = hpos - p.camera.global_position
+	p.rotation.y = atan2(-dr.x, -dr.z)
+	p.camera.rotation.x = -0.08
+	await _shot("remote")
+	# the retro computer
+	var cp = main.computer
+	var cam_at: Vector3 = cp.L(Vector3(0, 1.12, 1.15))
+	var scr: Vector3 = cp.L(Vector3(0, 1.04, 0.2))
+	p.teleport_to(Vector2(cam_at.x, cam_at.z), 0.0)
+	var d2: Vector3 = scr - p.camera.global_position
+	p.rotation.y = atan2(-d2.x, -d2.z)
+	p.camera.rotation.x = -0.2
+	await _shot("computer")
 	var sp: Vector3 = main.town.spawn
 	p.teleport_to(Vector2(sp.x - 6.0, sp.z + 2.0), -PI * 0.3)
 	p.camera.rotation.x = 0.3

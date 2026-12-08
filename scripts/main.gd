@@ -10,6 +10,9 @@ const Neighbourhood = preload("res://scripts/world/neighbourhood.gd")
 const Intro = preload("res://scripts/world/intro.gd")
 const Props = preload("res://scripts/world/props.gd")
 const Forest = preload("res://scripts/world/forest.gd")
+const Netcode = preload("res://scripts/net/netcode.gd")
+const RemotePlayer = preload("res://scripts/net/remote_player.gd")
+const Computer = preload("res://scripts/world/computer.gd")
 
 enum Place { INTRO, FALLING, TOWN, FOREST, WARPING }
 
@@ -35,9 +38,28 @@ var _taps: Array[AudioStreamPlayer3D] = []
 var _tap_i: int = 0
 var _motes: CPUParticles3D
 
+# multiplayer
+var net = null
+var remotes: Dictionary = {}        # peer id -> RemotePlayer
+var _net_accum: float = 0.0
+var _my_color: int = 0
+var _nettest: bool = false
+var computer = null
+
 
 func _ready() -> void:
 	var t0: int = Time.get_ticks_msec()
+	# The relay server runs this same program with --server: no world, no player, just the relay.
+	net = Netcode.new()
+	net.name = "Net"
+	add_child(net)
+	if "--server" in OS.get_cmdline_args() or "--server" in OS.get_cmdline_user_args():
+		get_viewport().disable_3d = true
+		net.start_server(Config.SERVER_PORT)
+		print("Aura Melon relay server up")
+		return
+	net.remote_updated.connect(_on_remote_updated)
+	net.remote_left.connect(_on_remote_left)
 	xr_active = _init_xr()
 	_build_environment()
 	town = Neighbourhood.new()
@@ -57,6 +79,15 @@ func _ready() -> void:
 	player.xr_active = xr_active
 	add_child(player)
 	player.hand_tapped.connect(_on_tap)
+	_my_color = randi() % 8
+	if Config.SERVER_URL != "":
+		net.start_client(Config.SERVER_URL, Config.DEFAULT_ROOM, _my_color)
+	var sp: Vector3 = town.spawn
+	computer = Computer.new()
+	var cpos := Vector3(sp.x + 2.2, 0.0, sp.z + 0.4)
+	var toward := sp - cpos
+	computer.setup(self, cpos, atan2(toward.x, toward.z))
+	add_child(computer)
 	_build_overlay()
 	_build_audio()
 	_build_motes()
@@ -80,6 +111,12 @@ func _ready() -> void:
 		var g = load("res://scripts/tests/gorilla_test.gd").new()
 		g.main = self
 		add_child(g)
+	for a: String in args:
+		if a.begins_with("--nettest="):
+			var nt = load("res://scripts/tests/net_test.gd").new()
+			nt.main = self
+			nt.tag = a.substr(a.find("=") + 1)
+			add_child(nt)
 
 
 func _init_xr() -> bool:
@@ -421,3 +458,60 @@ func _process(_delta: float) -> void:
 		elif _hand_or_head_near(forest.exit_pos + Vector3(0, 1.4, 0), 0.9, 1.3):
 			_warp(Color(0.3, 0.6, 1.0), func() -> void:
 				_enter_town(Vector2(town.black.return_spawn.x, town.black.return_spawn.z), town.black.return_yaw, true, Color(0.3, 0.6, 1.0), town.black.return_spawn.y + 1.2))
+	_net_tick(_delta)
+
+
+# ------------------------------------------------------------------ multiplayer
+
+## Which shared area the player is in (remote avatars only show if they match yours).
+func _area() -> int:
+	if place == Place.FOREST:
+		return 2
+	if place == Place.TOWN:
+		return 1
+	return 0
+
+
+func _net_tick(delta: float) -> void:
+	if net == null or not net.connected or _nettest:
+		return
+	_net_accum += delta
+	if _net_accum < 1.0 / Config.NET_HZ:
+		return
+	_net_accum = 0.0
+	var head: Transform3D = player.camera.global_transform
+	var l := Transform3D(player.hand_basis(0), player.fist_world(0))
+	var r := Transform3D(player.hand_basis(1), player.fist_world(1))
+	var data: PackedFloat32Array = Netcode.encode(head, l, r, player._curl[0], player._curl[1], _area())
+	net.send_pose(data)
+	# drop avatars we have not heard from in a while
+	var now: float = Time.get_ticks_msec() * 0.001
+	for id: int in remotes.keys():
+		if now - (remotes[id] as RemotePlayer).last_seen > 2.0:
+			_on_remote_left(id)
+
+
+func _on_remote_updated(id: int, pose: Dictionary) -> void:
+	var rp: RemotePlayer = remotes.get(id, null)
+	if rp == null:
+		rp = RemotePlayer.new()
+		add_child(rp)
+		rp.set_color(int(pose["color"]))
+		remotes[id] = rp
+	rp.visible = int(pose["area"]) == _area()
+	rp.apply(pose, Time.get_ticks_msec() * 0.001)
+
+
+## Switch which room (lobby) we are in - the retro computer calls this.
+func change_room(code: String) -> void:
+	if net != null:
+		net.set_room(code)
+	for id: int in remotes.keys():
+		_on_remote_left(id)
+
+
+func _on_remote_left(id: int) -> void:
+	var rp: RemotePlayer = remotes.get(id, null)
+	if rp != null:
+		rp.queue_free()
+		remotes.erase(id)
