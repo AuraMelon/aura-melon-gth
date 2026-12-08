@@ -188,3 +188,17 @@ func commit(parent: Node3D, shadows: bool = true) -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(mi)
 	_st.clear()
+
+
+## Everything added so far as ONE ArrayMesh (a surface per material), e.g. for MultiMesh instancing.
+## Uses whatever chunk the primitives fell into, so build these meshes around the origin.
+func build_mesh() -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	for key: String in _st:
+		var mat: String = key.split("|")[0]
+		var st: SurfaceTool = _st[key]
+		st.index()
+		st.commit(mesh)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, mats.get(mat, null))
+	_st.clear()
+	return mesh

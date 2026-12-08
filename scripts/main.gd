@@ -9,18 +9,22 @@ const PlayerRig = preload("res://scripts/player_rig.gd")
 const Neighbourhood = preload("res://scripts/world/neighbourhood.gd")
 const Intro = preload("res://scripts/world/intro.gd")
 const Props = preload("res://scripts/world/props.gd")
+const Forest = preload("res://scripts/world/forest.gd")
 
-enum Place { INTRO, FALLING, TOWN }
+enum Place { INTRO, FALLING, TOWN, FOREST, WARPING }
 
 var xr_active: bool = false
 var player = null
 var town = null
 var intro = null
+var forest = null
 var place: int = Place.INTRO
 
 var world_env: WorldEnvironment
 var env_day: Environment
 var env_dusk: Environment
+var env_indoor: Environment
+var env_forest: Environment
 var sun: DirectionalLight3D
 var moon: DirectionalLight3D
 var _fade_quad: MeshInstance3D
@@ -44,6 +48,10 @@ func _ready() -> void:
 	props.setup(town.animated, town.geo.mats)
 	intro = Intro.new()
 	intro.build(self, Config.INTRO_CENTER)
+	forest = Forest.new()
+	forest.name = "Forest"
+	add_child(forest)
+	forest.build(Config.FOREST_CENTER)
 
 	player = PlayerRig.new()
 	player.xr_active = xr_active
@@ -55,6 +63,8 @@ func _ready() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	if "--town" in args:
 		go_town(false)
+	elif "--forest" in args:
+		go_forest(false)
 	else:
 		go_intro()
 	print("Startup built in %d ms" % (Time.get_ticks_msec() - t0))
@@ -114,15 +124,15 @@ func _build_environment() -> void:
 	env_day.fog_enabled = true
 	env_day.fog_light_color = Color(1.0, 0.8, 0.52)
 	env_day.fog_light_energy = 1.0
-	env_day.fog_sun_scatter = 0.55
-	env_day.fog_density = 0.0085
+	env_day.fog_sun_scatter = 0.75
+	env_day.fog_density = 0.0042
 	env_day.fog_sky_affect = 0.25
 	env_day.glow_enabled = true
-	env_day.glow_intensity = 0.7
+	env_day.glow_intensity = 0.8
 	env_day.glow_strength = 1.0
-	env_day.glow_bloom = 0.12
+	env_day.glow_bloom = 0.0
 	env_day.glow_hdr_threshold = 0.9
-	env_day.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	env_day.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	env_day.adjustment_enabled = true
 	env_day.adjustment_saturation = 1.12
 	env_day.adjustment_contrast = 1.05
@@ -150,6 +160,23 @@ func _build_environment() -> void:
 	env_dusk.glow_bloom = 0.2
 	env_dusk.glow_hdr_threshold = 0.8
 
+	# Inside the black house: same sky through the windows but much less light bouncing around.
+	env_indoor = env_day.duplicate() as Environment
+	env_indoor.ambient_light_energy = 0.22
+	env_indoor.fog_density = 0.004
+	# The dark forest: almost black, thick fog close around you.
+	env_forest = Environment.new()
+	env_forest.background_mode = Environment.BG_COLOR
+	env_forest.background_color = Color(0.03, 0.036, 0.05)
+	env_forest.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env_forest.ambient_light_color = Color(0.4, 0.45, 0.6)
+	env_forest.ambient_light_energy = 0.32
+	env_forest.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env_forest.fog_enabled = true
+	env_forest.fog_light_color = Color(0.03, 0.036, 0.05)
+	env_forest.fog_light_energy = 1.0
+	env_forest.fog_density = 0.065
+
 	sun = DirectionalLight3D.new()
 	sun.name = "Sun"
 	sun.light_color = Color(1.0, 0.78, 0.52)
@@ -170,11 +197,17 @@ func _build_environment() -> void:
 	add_child(moon)
 
 
-func _use_day(day: bool) -> void:
-	world_env.environment = env_day if day else env_dusk
+func _use_env(kind: String) -> void:
+	match kind:
+		"day": world_env.environment = env_day
+		"indoor": world_env.environment = env_indoor
+		"dusk": world_env.environment = env_dusk
+		"forest": world_env.environment = env_forest
+	var day: bool = kind == "day" or kind == "indoor"
 	sun.visible = day
-	moon.visible = not day
-	_motes.emitting = day
+	moon.visible = kind == "dusk" or kind == "forest"
+	moon.light_energy = 0.35 if kind == "dusk" else 0.05
+	_motes.emitting = kind == "day"
 
 
 # --------------------------------------------------------------- overlays
@@ -240,7 +273,8 @@ func _build_audio() -> void:
 		a.stream = _loop("res://audio/%s.wav" % s["stream"])
 		a.volume_db = float(s["db"])
 		a.unit_size = 4.0
-		a.max_distance = 30.0
+		a.max_distance = float(s.get("range", 30.0))
+		a.pitch_scale = float(s.get("pitch", 1.0))
 		a.position = s["pos"]
 		a.autoplay = true
 		add_child(a)
@@ -285,8 +319,9 @@ func _on_tap(_i: int, strength: float, pos: Vector3) -> void:
 
 func go_intro() -> void:
 	place = Place.INTRO
-	_use_day(false)
+	_use_env("dusk")
 	_ambience.stop()
+	forest.set_active(false, player)
 	player.bound_center = Vector2(Config.INTRO_CENTER.x, Config.INTRO_CENTER.z)
 	player.bound_radius = 16.0
 	player.reset_motion()
@@ -294,13 +329,20 @@ func go_intro() -> void:
 
 
 func go_town(fade: bool = true) -> void:
+	_enter_town(Vector2(town.spawn.x, town.spawn.z), town.spawn_yaw, fade)
+
+
+## Arrive in the town at p (also used coming back from the forest, into the black house).
+func _enter_town(p: Vector2, yaw: float, fade: bool, flash: Color = Color(1.0, 0.95, 0.8), from_y: float = NAN) -> void:
 	place = Place.TOWN
-	_use_day(true)
+	_use_env("day")
+	forest.set_active(false, player)
 	_ambience.play()
 	player.bound_center = Vector2.ZERO
 	player.bound_radius = Config.WORLD_RADIUS
 	player.reset_motion()
-	player.teleport_to(Vector2(town.spawn.x, town.spawn.z), town.spawn_yaw)
+	player.teleport_to(p, yaw, from_y)
+	_fade_mat.albedo_color = Color(flash.r, flash.g, flash.b, _fade_mat.albedo_color.a)
 	if fade:
 		_fade_quad.visible = true
 		_fade_mat.albedo_color.a = 1.0
@@ -308,6 +350,45 @@ func go_town(fade: bool = true) -> void:
 		tw.tween_interval(0.3)
 		tw.tween_property(_fade_mat, "albedo_color:a", 0.0, 2.2)
 		tw.tween_callback(func() -> void: _fade_quad.visible = false)
+
+
+## Through the toilet: the dark forest.
+func go_forest(fade: bool = true) -> void:
+	place = Place.FOREST
+	_use_env("forest")
+	_ambience.stop()
+	forest.set_active(true, player)
+	player.bound_center = Vector2(Config.FOREST_CENTER.x, Config.FOREST_CENTER.z)
+	player.bound_radius = forest.RADIUS
+	player.reset_motion()
+	player.teleport_to(Vector2(forest.spawn.x, forest.spawn.z), randf() * TAU)
+	if fade:
+		_fade_quad.visible = true
+		_fade_mat.albedo_color = Color(0.3, 0.6, 1.0, 1.0)
+		var tw: Tween = create_tween()
+		tw.tween_property(_fade_mat, "albedo_color", Color(0.0, 0.0, 0.0, 1.0), 0.6)
+		tw.tween_property(_fade_mat, "albedo_color:a", 0.0, 2.0)
+		tw.tween_callback(func() -> void: _fade_quad.visible = false)
+
+
+## A quick flash into `then` (portal warps).
+func _warp(col: Color, then: Callable) -> void:
+	place = Place.WARPING
+	_whoosh.play()
+	_fade_quad.visible = true
+	_fade_mat.albedo_color = Color(col.r, col.g, col.b, 0.0)
+	var tw: Tween = create_tween()
+	tw.tween_property(_fade_mat, "albedo_color:a", 1.0, 0.45)
+	tw.tween_callback(then)
+
+
+func _hand_or_head_near(p: Vector3, hand_r: float, head_r: float) -> bool:
+	if player.camera.global_position.distance_to(p) < head_r:
+		return true
+	for i in 2:
+		if player.fist_world(i).distance_to(p) < hand_r or player.loco.follower[i].distance_to(p) < hand_r:
+			return true
+	return false
 
 
 func _process(_delta: float) -> void:
@@ -325,3 +406,17 @@ func _process(_delta: float) -> void:
 	elif place == Place.TOWN:
 		if head.y < -20.0:
 			go_town()
+		elif town.black != null:
+			var inside: bool = town.black.contains(head)
+			var want: Environment = env_indoor if inside else env_day
+			if world_env.environment != want:
+				world_env.environment = want
+			# Hand (or head) into the swirling toilet: the forest.
+			if inside and _hand_or_head_near(town.black.portal_pos, 0.3, 0.55):
+				_warp(Color(0.3, 0.6, 1.0), func() -> void: go_forest(true))
+	elif place == Place.FOREST:
+		if head.y < -20.0:
+			go_forest(false)
+		elif _hand_or_head_near(forest.exit_pos + Vector3(0, 1.4, 0), 0.9, 1.3):
+			_warp(Color(0.3, 0.6, 1.0), func() -> void:
+				_enter_town(Vector2(town.black.return_spawn.x, town.black.return_spawn.z), town.black.return_yaw, true, Color(0.3, 0.6, 1.0), town.black.return_spawn.y + 1.2))

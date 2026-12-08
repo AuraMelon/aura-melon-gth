@@ -8,6 +8,7 @@ var geo
 var o: Vector3
 var yaw: float
 var b: Basis
+var trim_mat: String = "trim"
 
 
 func _init(g, origin: Vector3, facing_yaw: float) -> void:
@@ -36,12 +37,12 @@ func ltri(mat: String, a: Vector3, bb: Vector3, c: Vector3) -> void:
 ## Window centred at (x, y) on the wall plane z = zf facing +z (local), or on a side wall.
 func window_front(x: float, y: float, zf: float, w: float, h: float, lit: bool, shutters: bool) -> void:
 	var t: float = 0.09
-	lbox("trim", Vector3(x, y + h * 0.5 + t * 0.5, zf + 0.04), Vector3(w + 2 * t, t, 0.1), false)
-	lbox("trim", Vector3(x, y - h * 0.5 - t * 0.5, zf + 0.06), Vector3(w + 2 * t + 0.1, t, 0.14), false)
-	lbox("trim", Vector3(x - w * 0.5 - t * 0.5, y, zf + 0.04), Vector3(t, h, 0.1), false)
-	lbox("trim", Vector3(x + w * 0.5 + t * 0.5, y, zf + 0.04), Vector3(t, h, 0.1), false)
-	lbox("trim", Vector3(x, y, zf + 0.03), Vector3(0.05, h, 0.06), false)
-	lbox("trim", Vector3(x, y + h * 0.08, zf + 0.03), Vector3(w, 0.05, 0.06), false)
+	lbox(trim_mat, Vector3(x, y + h * 0.5 + t * 0.5, zf + 0.04), Vector3(w + 2 * t, t, 0.1), false)
+	lbox(trim_mat, Vector3(x, y - h * 0.5 - t * 0.5, zf + 0.06), Vector3(w + 2 * t + 0.1, t, 0.14), false)
+	lbox(trim_mat, Vector3(x - w * 0.5 - t * 0.5, y, zf + 0.04), Vector3(t, h, 0.1), false)
+	lbox(trim_mat, Vector3(x + w * 0.5 + t * 0.5, y, zf + 0.04), Vector3(t, h, 0.1), false)
+	lbox(trim_mat, Vector3(x, y, zf + 0.03), Vector3(0.05, h, 0.06), false)
+	lbox(trim_mat, Vector3(x, y + h * 0.08, zf + 0.03), Vector3(w, 0.05, 0.06), false)
 	lquad("glass_lit" if lit else "glass", Vector3(x - w * 0.5, y - h * 0.5, zf + 0.012), Vector3(x + w * 0.5, y - h * 0.5, zf + 0.012),
 		Vector3(x + w * 0.5, y + h * 0.5, zf + 0.012), Vector3(x - w * 0.5, y + h * 0.5, zf + 0.012))
 	if shutters:
@@ -65,9 +66,9 @@ func window_on(rot: float, wall_origin: Vector3, x: float, y: float, w: float, h
 
 func door(x: float, zf: float, mat: String, w: float = 1.0, h: float = 2.1, y0: float = 0.5) -> void:
 	lbox(mat, Vector3(x, y0 + h * 0.5, zf + 0.03), Vector3(w, h, 0.06), false)
-	lbox("trim", Vector3(x, y0 + h + 0.06, zf + 0.05), Vector3(w + 0.3, 0.12, 0.1), false)
-	lbox("trim", Vector3(x - w * 0.5 - 0.07, y0 + h * 0.5, zf + 0.05), Vector3(0.12, h, 0.1), false)
-	lbox("trim", Vector3(x + w * 0.5 + 0.07, y0 + h * 0.5, zf + 0.05), Vector3(0.12, h, 0.1), false)
+	lbox(trim_mat, Vector3(x, y0 + h + 0.06, zf + 0.05), Vector3(w + 0.3, 0.12, 0.1), false)
+	lbox(trim_mat, Vector3(x - w * 0.5 - 0.07, y0 + h * 0.5, zf + 0.05), Vector3(0.12, h, 0.1), false)
+	lbox(trim_mat, Vector3(x + w * 0.5 + 0.07, y0 + h * 0.5, zf + 0.05), Vector3(0.12, h, 0.1), false)
 	lbox("metal_grey", Vector3(x + w * 0.35, y0 + h * 0.48, zf + 0.08), Vector3(0.06, 0.06, 0.06), false)
 
 
@@ -84,10 +85,10 @@ func gable_x(mat: String, x0: float, x1: float, z_front: float, z_back: float, y
 	lquad(mat, Vector3(xa, e0, z_front + ov), Vector3(xb, e0, z_front + ov), Vector3(xb, y + rh - ov * tan(pitch) + ov * tan(pitch), zc), Vector3(xa, y + rh, zc))
 	lquad(mat, Vector3(xb, e0, z_back - ov), Vector3(xa, e0, z_back - ov), Vector3(xa, y + rh, zc), Vector3(xb, y + rh, zc))
 	# undersides + fascia (trim)
-	lquad("trim", Vector3(xb, e0 - th, z_front + ov), Vector3(xa, e0 - th, z_front + ov), Vector3(xa, y + rh - th, zc), Vector3(xb, y + rh - th, zc))
-	lquad("trim", Vector3(xa, e0 - th, z_back - ov), Vector3(xb, e0 - th, z_back - ov), Vector3(xb, y + rh - th, zc), Vector3(xa, y + rh - th, zc))
-	lbox("trim", Vector3((xa + xb) * 0.5, e0 - th * 0.5, z_front + ov), Vector3(xb - xa, th + 0.02, 0.06), false)
-	lbox("trim", Vector3((xa + xb) * 0.5, e0 - th * 0.5, z_back - ov), Vector3(xb - xa, th + 0.02, 0.06), false)
+	lquad(trim_mat, Vector3(xb, e0 - th, z_front + ov), Vector3(xa, e0 - th, z_front + ov), Vector3(xa, y + rh - th, zc), Vector3(xb, y + rh - th, zc))
+	lquad(trim_mat, Vector3(xa, e0 - th, z_back - ov), Vector3(xb, e0 - th, z_back - ov), Vector3(xb, y + rh - th, zc), Vector3(xa, y + rh - th, zc))
+	lbox(trim_mat, Vector3((xa + xb) * 0.5, e0 - th * 0.5, z_front + ov), Vector3(xb - xa, th + 0.02, 0.06), false)
+	lbox(trim_mat, Vector3((xa + xb) * 0.5, e0 - th * 0.5, z_back - ov), Vector3(xb - xa, th + 0.02, 0.06), false)
 	# gable end walls
 	ltri(wall_mat, Vector3(x1, y, z_front), Vector3(x1, y, z_back), Vector3(x1, y + (z_front - z_back) * 0.5 * tan(pitch), zc))
 	ltri(wall_mat, Vector3(x0, y, z_back), Vector3(x0, y, z_front), Vector3(x0, y + (z_front - z_back) * 0.5 * tan(pitch), zc))

@@ -22,6 +22,7 @@ var sim_input: Vector2 = Vector2.ZERO      # desktop / tests
 var camera: Camera3D
 var left_hand: Node3D = null
 var right_hand: Node3D = null
+var aims: Array[Node3D] = []               # VR: the controllers' aim poses (which way each hand points)
 var fists: Array[Node3D] = []              # where the visible hands are (followers in VR)
 
 var vel: Vector3 = Vector3.ZERO
@@ -38,7 +39,9 @@ var _calib_t: float = 0.0
 var _yaw: float = 0.0
 var _curl: Array[float] = [0.0, 0.0]
 var _was_touching: Array[bool] = [false, false]
-var _wait_ground: int = 0          # frames to wait for the physics world after a teleport
+var _pending_tp: Array = []         # VR: teleport again once the headset is tracked
+var _wait_ground: int = 0
+var _drop_from: float = 60.0          # frames to wait for the physics world after a teleport
 var _shape := SphereShape3D.new()
 var _q := PhysicsShapeQueryParameters3D.new()
 var _ray := PhysicsRayQueryParameters3D.new()
@@ -58,6 +61,12 @@ func _ready() -> void:
 	if xr_active:
 		left_hand = _make_xr_hand(&"left_hand")
 		right_hand = _make_xr_hand(&"right_hand")
+		for t in [&"left_hand", &"right_hand"]:
+			var a := XRController3D.new()
+			a.tracker = t
+			a.pose = &"aim"
+			add_child(a)
+			aims.append(a)
 	else:
 		left_hand = _make_fake_hand(Vector3(-0.28, 0.45, -0.35))
 		right_hand = _make_fake_hand(Vector3(0.28, 0.45, -0.35))
@@ -69,6 +78,14 @@ func _ready() -> void:
 	arms = PlayerArms.new()
 	if not arms.build(self, "res://models/player_arms.glb"):
 		arms = null
+
+
+## Orientation of hand i in rig space: the aim pose in VR (its -Z is where the hand points, +Y is
+## the thumb side), the hand node itself on desktop.
+func hand_basis(i: int) -> Basis:
+	if aims.size() == 2 and (aims[i] as XRController3D).get_has_tracking_data():
+		return aims[i].transform.basis.orthonormalized()
+	return (left_hand if i == 0 else right_hand).transform.basis.orthonormalized()
 
 
 func _make_xr_hand(tracker_name: StringName) -> XRController3D:
@@ -98,14 +115,18 @@ func fist_world(i: int) -> Vector3:
 
 
 ## Puts the player's head above point p (x, z) standing on whatever is below.
-func teleport_to(p: Vector2, yaw: float = NAN) -> void:
+## `from_y`: look for the ground below this height (to land inside a house, not on its roof).
+func teleport_to(p: Vector2, yaw: float = NAN, from_y: float = NAN) -> void:
+	if xr_active and camera.position == Vector3.ZERO:
+		_pending_tp = [p, yaw, from_y]       # the head is not tracked yet: its real spot in the room is unknown
 	if not is_nan(yaw):
 		rotation.y = yaw
 	var c: Vector3 = camera.global_position
 	global_position += Vector3(p.x - c.x, 0.0, p.y - c.z)
 	vel = Vector3.ZERO
 	loco.reset_pending()
-	ground_h = _ground_below(camera.global_position + Vector3.UP * 50.0)
+	_drop_from = 60.0 if is_nan(from_y) else from_y
+	ground_h = _ground_below(Vector3(camera.global_position.x, _drop_from, camera.global_position.z))
 	if ground_h < -49.0:
 		_wait_ground = 30      # colliders not in the physics space yet: hold still until they are
 		ground_h = global_position.y - _base_floor()
@@ -145,9 +166,15 @@ func _unhandled_input(event: InputEvent) -> void:
 # -------------------------------------------------------------------- loop
 
 func _process(delta: float) -> void:
+	if not _pending_tp.is_empty() and camera.position != Vector3.ZERO:
+		var tp: Array = _pending_tp
+		_pending_tp = []
+		rotation.y = 0.0
+		reset_motion()
+		teleport_to(tp[0], tp[1], tp[2])
 	if _wait_ground > 0:
 		_wait_ground -= 1
-		var g: float = _ground_below(camera.global_position + Vector3.UP * 50.0)
+		var g: float = _ground_below(Vector3(camera.global_position.x, _drop_from, camera.global_position.z))
 		if g > -49.0:
 			_wait_ground = 0
 			ground_h = g

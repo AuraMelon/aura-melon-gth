@@ -27,14 +27,14 @@ for sx, s in ((-1, "L"), (1, "R")):
     bone("shoulder_" + s, "root", V(.05 * sx, 0, 0), sh)
     bone("upper_arm_" + s, "shoulder_" + s, sh, el)
     bone("forearm_" + s, "upper_arm_" + s, el, wr)
-    bone("hand_" + s, "forearm_" + s, wr, wr + d * .085)
+    bone("hand_" + s, "forearm_" + s, wr, wr + d * .072)
     A = dict(d=d, Z=Z, I=I, sh=sh, el=el, wr=wr, f={})
-    lens = (.046, .037, .031)
+    lens = (.036, .029, .024)
     for k, f in enumerate(FINGERS):
         off = (0.5 - k) * .05                     # index nearest the thumb
         ang = (0.5 - k) * .16
         fd = nrm(d * np.cos(ang) + I * np.sin(ang))
-        base = wr + d * .082 + I * off
+        base = wr + d * .07 + I * off
         p = base; par = "hand_" + s
         L = list(lens)
         for j, l in enumerate(L):
@@ -42,9 +42,9 @@ for sx, s in ((-1, "L"), (1, "R")):
             par = "%s_%d_%s" % (f, j + 1, s); p = p + fd * l
         A["f"][f] = (base, p)
     td = nrm(d * .55 + I * .72 + Z * .30)
-    tb = wr + d * .025 + I * .035
+    tb = wr + d * .02 + I * .032
     p = tb; par = "hand_" + s
-    for j, l in enumerate((.038, .033, .028)):
+    for j, l in enumerate((.030, .026, .022)):
         bone("thumb_%d_%s" % (j + 1, s), par, p, p + td * l)
         par = "thumb_%d_%s" % (j + 1, s); p = p + td * l
     A["thumb"] = (tb, p)
@@ -70,17 +70,17 @@ def arm_sdf(P, s):
     a = smin(a, cap(P, A["el"], A["wr"], .039, .029), .012)
     band_c = A["wr"] - d * .032
     a = smin(a, cap(P, band_c - d * .016, band_c + d * .016, .036, .034), .008)      # wrist band
-    palm = ell((P - (A["wr"] + d * .045)) @ B, (0, 0, 0), (.05, .056, .024))
+    palm = ell((P - (A["wr"] + d * .038)) @ B, (0, 0, 0), (.044, .046, .023))
     a = smin(a, palm, .02)
     fing = None
     for f in FINGERS:
         b0, b1 = A["f"][f]
-        r0 = .023
-        c = cap(P, b0 - (b1 - b0) * .12, b1, r0, r0 * .7)
+        r0 = .026
+        c = cap(P, b0 - (b1 - b0) * .15, b1, r0, r0 * .78)
         fing = c if fing is None else np.minimum(fing, c)
     t0, t1 = A["thumb"]
     a = smin(a, fing, .012)
-    a = smin(a, cap(P, t0 - (t1 - t0) * .2, t1, .025, .018), .018)
+    a = smin(a, cap(P, t0 - (t1 - t0) * .2, t1, .028, .021), .018)
     return a
 
 def body_sdf(P):
@@ -132,7 +132,7 @@ def rad_of(nm):
     if nm.startswith("hand"): return .03
     if nm.startswith("shoulder"): return .045
     if nm == "root": return .0
-    return .021
+    return .024
 rad = np.array([rad_of(b["name"]) for b in bones], np.float32)
 SB = np.array([.009 if b["name"].split("_")[0] in FINGERS + ["thumb"] else .02 for b in bones], np.float32)
 Adj = np.zeros((len(bones), len(bones)), bool)

@@ -169,6 +169,14 @@ fu = np.array(F.filter(ImageFilter.GaussianBlur(0.5))) / 255.0
 fu = 0.55 + 0.45 * fu * (0.8 + 0.4 * base)
 save(np.stack([fu, fu, fu], -1), "fur.png")
 
+# ---- bathroom tiles
+tl = np.ones((N, N)) * 0.9
+step = N // 8
+for i in range(0, N, step):
+    tl[i:i + 3, :] = 0.55; tl[:, i:i + 3] = 0.55
+tl *= 0.96 + 0.04 * tnoise(N, 30, 2, 31)
+save(np.stack([tl * 0.95, tl * 0.97, tl], -1), "tile.png")
+
 # =========================================================== audio
 SR = 22050
 def wav(name, x):
@@ -255,4 +263,45 @@ for i in range(m):
 env = np.sin(np.pi * np.minimum(tt / 2.5, 1)) ** 1.5
 chime = sum(np.sin(2 * np.pi * f * tt) * np.exp(-(tt - 1.6).clip(0) * 2) * (tt > 1.6) * 0.15 for f in (523.25, 659.25, 783.99, 1046.5))
 wav("whoosh.wav", out * env * 1.2 + chime)
+
+# ---- the dark forest
+n = int(20.0 * SR); t = np.arange(n) / SR
+drone = sum(np.sin(2 * np.pi * f * t + rng.uniform(0, 6)) * a for f, a in ((41.2, .5), (55.0, .3), (61.7, .25), (82.4, .12)))
+drone *= 0.6 + 0.4 * np.sin(2 * np.pi * t / 10.0)
+rumble = lp_fast(rng.standard_normal(n), 0.004) * 6
+wav("forest_drone.wav", loopify(np.tanh((drone * 0.5 + rumble * 0.6)) * 0.7, 2.0))
+w = rng.standard_normal(n); howl = np.zeros(n); acc = 0.0
+cut = 0.01 + 0.03 * (0.5 + 0.5 * np.sin(2 * np.pi * t / 7.0) * np.sin(2 * np.pi * t / 3.1))
+for i in range(n):
+    acc += (w[i] - acc) * cut[i]; howl[i] = acc
+howl = howl / (np.abs(howl).max() + 1e-9) * (0.5 + 0.5 * np.sin(2 * np.pi * t / 9.0) ** 2)
+wav("wind_howl.wav", loopify(howl * 0.8, 2.0))
+m = int(0.35 * SR); tt = np.arange(m) / SR
+x = np.zeros(m)
+for k in range(3):
+    s0 = int(rng.uniform(0, 0.08) * SR); mm = int(0.03 * SR)
+    x[s0:s0 + mm] += rng.standard_normal(mm) * np.exp(-np.arange(mm) / 90.0)
+x = x - lp_fast(x, 0.2)
+wav("snap.wav", x / (np.abs(x).max() + 1e-9) * 0.9)
+m = int(3.5 * SR); tt = np.arange(m) / SR
+f = 380 + 140 * np.sin(np.pi * tt / 3.5) - 90 * tt
+ph = 2 * np.pi * np.cumsum(f + 6 * np.sin(2 * np.pi * 5 * tt)) / SR
+x = (np.sin(ph) + 0.4 * np.sin(2 * ph) + 0.15 * np.sin(3.01 * ph)) * np.sin(np.pi * tt / 3.5) ** 1.5
+wav("howl.wav", x * 0.45)
+m = int(2.2 * SR); tt = np.arange(m) / SR
+br = lp_fast(rng.standard_normal(m), 0.15) - lp_fast(rng.standard_normal(m), 0.01)
+env = (np.sin(np.pi * np.clip(tt / 1.0, 0, 1)) ** 2) * (tt < 1.0) + (np.sin(np.pi * np.clip((tt - 1.1) / 1.0, 0, 1)) ** 2) * (tt >= 1.1) * 0.8
+wav("breath.wav", br * env * 1.6)
+m = int(1.8 * SR); tt = np.arange(m) / SR
+fr = 90 + 50 * np.sin(np.pi * tt / 1.8)
+ph = 2 * np.pi * np.cumsum(fr) / SR
+saw = (ph / (2 * np.pi)) % 1.0 * 2 - 1
+grit = (rng.random(m) < 0.02).astype(float) * rng.standard_normal(m)
+wav("creak.wav", (saw * 0.35 + lp_fast(grit, 0.3) * 2) * np.sin(np.pi * tt / 1.8) * 0.8)
+m = int(1.2 * SR); tt = np.arange(m) / SR
+step_snd = np.zeros(m)
+for k in range(2):
+    s0 = int(k * 0.55 * SR); mm = int(0.25 * SR); q = np.arange(mm) / SR
+    step_snd[s0:s0 + mm] += (lp_fast(rng.standard_normal(mm), 0.08) * 3 + np.sin(2 * np.pi * 70 * q)) * np.exp(-q * 18)
+wav("steps.wav", step_snd / (np.abs(step_snd).max() + 1e-9) * 0.9)
 print("assets ok")

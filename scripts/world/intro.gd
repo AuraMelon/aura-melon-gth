@@ -69,19 +69,21 @@ func build(parent: Node3D, c: Vector3) -> void:
 	for i in 16:
 		var a: float = TAU * float(i) / 16.0 + rng.randf_range(-0.15, 0.15)
 		var r: float = rng.randf_range(10.0, 15.0)
+		if Vector2(cos(a) * r, sin(a) * r).distance_to(Vector2(0, 9.0)) < 3.0:
+			continue
 		Nature.pine(geo, c + Vector3(cos(a) * r, 0, sin(a) * r), rng.randf_range(0.8, 1.3), rng)
 	for i in 10:
 		var a: float = rng.randf() * TAU
 		var r: float = rng.randf_range(5.0, 14.0)
 		var s: float = rng.randf_range(0.4, 1.0)
 		var p: Vector3 = c + Vector3(cos(a) * r, 0, sin(a) * r)
-		if p.distance_to(c + Vector3(0, 0, 6.5)) < 3.5:
+		if p.distance_to(c + Vector3(0, 0, 9.0)) < 3.5:
 			continue
 		Nature.blob(geo, "snow", p + Vector3(0, s * 0.3, 0), Vector3(s * 1.3, s * 0.7, s), rng, p)
 		geo.col_box(p + Vector3(0, s * 0.3, 0), Vector3(s * 1.8, s * 1.0, s * 1.5))
 	geo.commit(root)
 	_glow()
-	spawn = c + Vector3(0, 0, 6.5)
+	spawn = c + Vector3(0, 0, 9.0)
 	spawn_yaw = 0.0
 
 

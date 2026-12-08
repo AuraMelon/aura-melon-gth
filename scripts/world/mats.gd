@@ -72,6 +72,84 @@ static func build(geo) -> void:
 		lm.cull_mode = BaseMaterial3D.CULL_DISABLED
 		lm.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP
 		add.call(k[0], lm, 1.0)
+	# --- the black house and its insides
+	var blk := _std("siding", Color(0.035, 0.035, 0.04), 0.9)
+	blk.metallic_specular = 0.15
+	blk.disable_fog = true          # the haze would turn it brown: it stays pitch black
+	add.call("siding_black", blk, 2.4)
+	var sb := _std("shingles", Color(0.16, 0.16, 0.17), 0.95)
+	sb.disable_fog = true
+	add.call("shingle_black", sb, 2.2)
+	var tb := _std("", Color(0.05, 0.05, 0.055), 0.6)
+	tb.disable_fog = true
+	add.call("trim_black", tb, 1.0)
+	add.call("plaster", _std("concrete", Color(0.82, 0.77, 0.7), 0.95), 3.0)
+	add.call("plaster_dark", _std("concrete", Color(0.42, 0.4, 0.44), 0.95), 3.0)
+	add.call("floor_wood", _std("wood", Color(0.95, 0.85, 0.75), 0.7), 1.2)
+	add.call("tile", _std("tile", Color(1, 1, 1), 0.25), 1.2)
+	add.call("carpet", _std("fur", Color(0.45, 0.12, 0.1), 1.0), 0.6)
+	add.call("fabric_grey", _std("fur", Color(0.38, 0.4, 0.46), 1.0), 0.5)
+	add.call("fabric_green", _std("fur", Color(0.2, 0.32, 0.24), 1.0), 0.5)
+	add.call("bedding", _std("fur", Color(0.75, 0.75, 0.82), 1.0), 0.6)
+	add.call("porcelain", _std("", Color(0.95, 0.95, 0.97), 0.12), 1.0)
+	add.call("counter", _std("concrete", Color(0.25, 0.25, 0.27), 0.3), 1.0)
+	add.call("cabinet", _std("wood", Color(0.75, 0.72, 0.68), 0.6), 1.0)
+	add.call("appliance", _std("", Color(0.88, 0.88, 0.86), 0.3, 0.3), 1.0)
+	add.call("furn_wood", _std("wood", Color(0.5, 0.36, 0.26), 0.6), 1.0)
+	add.call("book", _std("", Color(0.4, 0.15, 0.1), 0.8), 1.0)
+	var shade := _std("", Color(0.95, 0.85, 0.6), 0.8)
+	shade.emission_enabled = true
+	shade.emission = Color(1.0, 0.75, 0.4)
+	shade.emission_energy_multiplier = 0.8
+	add.call("lampshade", shade, 1.0)
+	var win_in := _std("", Color(0.4, 0.33, 0.22), 0.1)
+	win_in.emission_enabled = true
+	win_in.emission = Color(1.0, 0.72, 0.42)
+	win_in.emission_energy_multiplier = 0.9
+	add.call("window_in", win_in, 1.0)
+	var tv := ShaderMaterial.new()
+	var tvs := Shader.new()
+	tvs.code = """shader_type spatial;
+render_mode unshaded;
+float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+void fragment() {
+	vec2 g = floor(UV * vec2(160.0, 90.0));
+	float n = h(g + floor(TIME * 24.0));
+	float roll = 0.75 + 0.25 * sin(UV.y * 40.0 - TIME * 6.0);
+	ALBEDO = vec3(0.55, 0.65, 0.8) * mix(0.25, 1.0, n) * roll;
+}
+"""
+	tv.shader = tvs
+	add.call("tv_screen", tv, 1.0)
+	var portal := ShaderMaterial.new()
+	var ps := Shader.new()
+	ps.code = """shader_type spatial;
+render_mode unshaded, cull_disabled;
+void fragment() {
+	vec2 p = UV * 2.0 - 1.0;
+	float r = length(p);
+	if (r > 1.0) discard;
+	float a = atan(p.y, p.x);
+	float sw = sin(a * 3.0 + r * 14.0 - TIME * 5.0);
+	float sw2 = sin(a * 5.0 - r * 9.0 + TIME * 3.0);
+	vec3 deep = vec3(0.02, 0.08, 0.45);
+	vec3 bright = vec3(0.35, 0.8, 1.0);
+	vec3 c = mix(deep, bright, smoothstep(-0.2, 1.0, sw * 0.6 + sw2 * 0.4));
+	c *= 1.8 - r * 1.2;
+	c += vec3(0.6, 0.9, 1.0) * smoothstep(0.25, 0.0, r);
+	ALBEDO = c;
+}
+"""
+	portal.shader = ps
+	add.call("portal", portal, 1.0)
+	# --- the dark forest
+	add.call("forest_floor", _std("dirt", Color(0.32, 0.3, 0.27), 1.0), 4.0)
+	add.call("dead_bark", _std("bark", Color(0.6, 0.58, 0.55), 1.0), 1.6)
+	var needles := _std("leaves", Color(0.22, 0.3, 0.25), 1.0)
+	needles.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	needles.alpha_scissor_threshold = 0.45
+	needles.cull_mode = BaseMaterial3D.CULL_DISABLED
+	add.call("needles", needles, 1.0)
 	var water := ShaderMaterial.new()
 	var sh := Shader.new()
 	sh.code = """shader_type spatial;

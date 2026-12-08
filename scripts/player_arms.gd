@@ -4,7 +4,7 @@ extends RefCounted
 ## curl with the grip button. The model faces +Z while the player faces -Z, so the model's +X side
 ## ("R") is the player's LEFT arm.
 
-const PALM := 0.045              # wrist -> palm centre (the controller grip sits in the palm)
+const PALM := 0.038              # wrist -> palm centre (the controller grip sits in the palm)
 const MAX_STRETCH := 1.3
 const FINGERS := ["index", "middle"]
 
@@ -68,12 +68,11 @@ func _solve_arm(rig: Node3D, i: int, g: float) -> void:
 	var sfx: String = "R" if i == 0 else "L"
 	var side_x: float = 1.0 if i == 0 else -1.0
 	var k: float = -1.0 if i == 0 else 1.0                        # hand chirality
-	var ctrl: Node3D = rig.left_hand if i == 0 else rig.right_hand
 	var m: Basis = node.transform.basis
 	var inv: Transform3D = node.transform.affine_inverse()
-	var cb: Basis = ctrl.transform.basis.orthonormalized()
-	var fg: Vector3 = -cb.z                                       # fingers
-	var th: Vector3 = cb.y                                        # thumb
+	var cb: Basis = rig.hand_basis(i)
+	var fg: Vector3 = -cb.z                                       # fingers point where the controller points
+	var th: Vector3 = cb.y                                        # thumb on top
 	var bt: Basis = m.inverse() * Basis(th, fg, th.cross(fg) * k)
 	var hand_rest: Transform3D = rest_g["hand_" + sfx]
 	var d_r: Vector3 = hand_rest.basis.y.normalized()

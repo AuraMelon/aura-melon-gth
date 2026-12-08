@@ -8,6 +8,7 @@ const Geo = preload("res://scripts/world/geo.gd")
 const Mats = preload("res://scripts/world/mats.gd")
 const Houses = preload("res://scripts/world/houses.gd")
 const Nature = preload("res://scripts/world/nature.gd")
+const BlackHouse = preload("res://scripts/world/black_house.gd")
 const Config = preload("res://scripts/config.gd")
 
 const STREET_W := 8.0
@@ -25,6 +26,7 @@ var spawn_fence_z: float = 0.0          # the spawn yard's back fence line
 var sound_spots: Array = []            # [{pos, stream, db}]
 var animated: Array = []               # nodes with a sway() method (see props)
 var _swings: Array = []
+var black = null                       # the enterable black house (BlackHouse)
 
 
 func build(parent: Node3D) -> void:
@@ -48,6 +50,17 @@ func build(parent: Node3D) -> void:
 			var is_spawn: bool = side < 0 and x == 0.0
 			_lot(x, front_z, yaw, side, sidings[k % sidings.size()], k, doors[k % 3], is_spawn)
 			k += 1
+	if black != null:
+		for l: Dictionary in black.lights:
+			var o := OmniLight3D.new()
+			o.position = l["pos"]
+			o.light_color = l["color"]
+			o.light_energy = l["energy"]
+			o.omni_range = l["range"]
+			o.omni_attenuation = 1.5
+			root.add_child(o)
+		black.make_portal(root, geo.mats)
+		sound_spots.append({"pos": black.portal_pos, "stream": "portal_hum", "db": -8.0, "pitch": 1.5, "range": 9.0})
 	_park()
 	_poles_and_lamps()
 	_edge_trees()
@@ -123,9 +136,19 @@ func _lot(x: float, front_z: float, yaw: float, side: int, siding: String, k: in
 	if is_spawn:
 		garage = 1
 	var roof: String = "shingle_dark" if k % 3 != 1 else "shingle_brown"
-	var res: Dictionary = h.build(w, d, siding, roof, door_mat, garage, k % 2 == 0 or is_spawn, [1, -1, 1, 0, -1, 1][k % 6], rng, is_spawn or k % 4 == 2)
+	var res: Dictionary = {}
+	var door_w: Vector3
+	if side < 0 and x == -26.0:
+		# the black house you can walk into
+		black = BlackHouse.new()
+		black.build(geo, Vector3(x - 2.0, 0, front_z), yaw)
+		w = BlackHouse.W
+		d = BlackHouse.D
+		door_w = h.L(Vector3(BlackHouse.DOOR_X, 0, 0))
+	else:
+		res = h.build(w, d, siding, roof, door_mat, garage, k % 2 == 0 or is_spawn, [1, -1, 1, 0, -1, 1][k % 6], rng, is_spawn or k % 4 == 2)
+		door_w = h.L(Vector3(w * 0.24, 0, 0))
 	# front walk from sidewalk to the porch, driveway to the garage
-	var door_w: Vector3 = h.L(Vector3(w * 0.24, 0, 0))
 	var a: float = minf(walk_edge, door_w.z)
 	var b2: float = maxf(walk_edge, door_w.z)
 	geo.quad("concrete", Vector3(door_w.x - 0.7, 0.03, b2), Vector3(door_w.x + 0.7, 0.03, b2), Vector3(door_w.x + 0.7, 0.03, a), Vector3(door_w.x - 0.7, 0.03, a))
@@ -144,6 +167,8 @@ func _lot(x: float, front_z: float, yaw: float, side: int, siding: String, k: in
 	if k % 3 != 2:
 		Nature.tree(geo, Vector3(x + 8.5 + rng.randf_range(-1, 1), 0, (walk_edge + front_z) * 0.5 + rng.randf_range(-1, 1)), rng.randf_range(0.85, 1.15), rng, "leaves" if k % 2 == 0 else "leaves_b")
 	for i in 5:
+		if black != null and side < 0 and x == -26.0 and i >= 3:
+			continue      # keep the black house's porch clear
 		var bx: float = x - 2.0 - w * 0.4 + float(i) * w * 0.15
 		Nature.bush(geo, h.L(Vector3(bx - (x - 2.0), 0, 0.9)), rng.randf_range(0.55, 0.8), rng)
 	# backyard: fenced on the back and sides
