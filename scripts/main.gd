@@ -472,9 +472,27 @@ func _area() -> int:
 	return 0
 
 
+## Host a lobby on this device (same-WiFi play, no outside server).
+func net_host() -> void:
+	for id: int in remotes.keys():
+		_on_remote_left(id)
+	net.start_host(Config.SERVER_PORT, Config.DEFAULT_ROOM, _my_color)
+
+
+## Join a host on the same WiFi, found automatically, or by a typed ws:// / ip address.
+func net_join(url: String) -> void:
+	for id: int in remotes.keys():
+		_on_remote_left(id)
+	if not url.begins_with("ws"):
+		url = "ws://%s:%d" % [url, Config.SERVER_PORT]
+	net.start_client(url, Config.DEFAULT_ROOM, _my_color)
+
+
 func _net_tick(delta: float) -> void:
-	if net == null or not net.connected or _nettest:
+	if net == null or _nettest or not (net.connected or net.is_host):
 		return
+	if net.is_host:
+		net._poll_announce(Config.SERVER_PORT)
 	_net_accum += delta
 	if _net_accum < 1.0 / Config.NET_HZ:
 		return
@@ -483,7 +501,10 @@ func _net_tick(delta: float) -> void:
 	var l := Transform3D(player.hand_basis(0), player.fist_world(0))
 	var r := Transform3D(player.hand_basis(1), player.fist_world(1))
 	var data: PackedFloat32Array = Netcode.encode(head, l, r, player._curl[0], player._curl[1], _area())
-	net.send_pose(data)
+	if net.is_host:
+		net.host_send(data)
+	else:
+		net.send_pose(data)
 	# drop avatars we have not heard from in a while
 	var now: float = Time.get_ticks_msec() * 0.001
 	for id: int in remotes.keys():

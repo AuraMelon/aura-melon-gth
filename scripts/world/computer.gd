@@ -25,6 +25,7 @@ var _label: Label
 var _status: Label
 var _last_text: String = "~"
 var _flash: float = 0.0
+var _finding: float = 0.0
 
 
 func setup(m, pos: Vector3, facing_yaw: float) -> void:
@@ -136,9 +137,13 @@ func _build_keyboard() -> void:
 		for i in row.length():
 			var x: float = -w * 0.5 + GAP * 0.5 + float(i) * GAP
 			_key(geo, x, y, z, row[i])
-	# a wide space-ish row: DELETE and ENTER
-	_key(geo, -0.18, kb_y + 4.0 * GAP * tilt, kb_z + 4.0 * GAP, "DEL", 0.14, Color(0.7, 0.3, 0.2))
-	_key(geo, 0.18, kb_y + 4.0 * GAP * tilt, kb_z + 4.0 * GAP, "GO", 0.14, Color(0.25, 0.6, 0.3))
+	# bottom row: DEL, FIND (auto-join a host on this WiFi), HOST (be the host), GO (join typed address)
+	var by: float = kb_y + 4.0 * GAP * tilt
+	var bz: float = kb_z + 4.0 * GAP
+	_key(geo, -0.27, by, bz, "DEL", 0.11, Color(0.7, 0.3, 0.2))
+	_key(geo, -0.09, by, bz, "FIND", 0.12, Color(0.2, 0.45, 0.75))
+	_key(geo, 0.10, by, bz, "HOST", 0.12, Color(0.75, 0.55, 0.2))
+	_key(geo, 0.28, by, bz, "GO", 0.11, Color(0.25, 0.6, 0.3))
 	geo.commit(self)
 
 
@@ -173,12 +178,16 @@ func _render_screen() -> void:
 	var st: String = ""
 	if main == null or main.net == null:
 		st = "OFFLINE"
-	elif main.Config.SERVER_URL == "":
-		st = "NO SERVER SET"
-	elif not main.net.connected:
+	elif main.net.is_host:
+		st = "HOSTING  %s\nPLAYERS:%d" % [main.net.local_ip(), main.remotes.size() + 1]
+	elif main.net.connected:
+		st = "ONLINE  PLAYERS:%d" % (main.remotes.size() + 1)
+	elif _finding > 0.0:
+		st = "LOOKING FOR A HOST..."
+	elif main.Config.SERVER_URL != "":
 		st = "CONNECTING..."
 	else:
-		st = "ONLINE  PLAYERS:%d" % (main.remotes.size() + 1)
+		st = "HOST, or FIND to join"
 	_status.text = st
 
 
@@ -187,9 +196,21 @@ func _press(label: String) -> void:
 		"DEL":
 			if _buf.length() > 0:
 				_buf = _buf.substr(0, _buf.length() - 1)
+		"HOST":
+			if main != null:
+				main.net_host()
+				_flash = 1.2
+		"FIND":
+			if main != null:
+				_finding = 4.0
 		"GO":
-			if _buf.length() > 0 and main != null:
-				main.change_room(_buf.to_lower())
+			if main == null:
+				pass
+			elif _buf.find(".") != -1:
+				main.net_join(_buf)           # a typed IP address
+				_flash = 1.2
+			elif _buf.length() > 0:
+				main.change_room(_buf.to_lower())   # a room code on the internet server
 				_flash = 1.2
 		_:
 			if _buf.length() < MAX_LEN:
@@ -199,6 +220,14 @@ func _press(label: String) -> void:
 
 func _process(delta: float) -> void:
 	_cd = maxf(0.0, _cd - delta)
+	if _finding > 0.0 and main != null and main.net != null:
+		_finding -= delta
+		var url: String = main.net.find_host_url()
+		if url != "":
+			_finding = 0.0
+			main.net_join(url)
+			_flash = 1.2
+		_render_screen()
 	if _flash > 0.0:
 		_flash -= delta
 		if _flash <= 0.0:

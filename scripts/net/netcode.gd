@@ -15,6 +15,8 @@ signal remote_updated(id: int, pose: Dictionary)
 signal remote_left(id: int)
 
 var is_server: bool = false
+var is_host: bool = false        # we are hosting on this device (server AND a player)
+var announce_port: int = 9001    # UDP port used to find a host on the same WiFi
 var connected: bool = false
 var my_room: String = ""
 var my_color: int = 0
@@ -52,6 +54,64 @@ func start_server(port: int) -> void:
 	print("relay listening on ws port %d" % port)
 
 
+## Host on THIS device over the local network: we are the relay and also a player. One tap, no
+## accounts, no outside server - anyone on the same WiFi can join by our IP (or by FIND).
+func start_host(port: int, room: String, color: int) -> void:
+	is_host = true
+	my_room = room
+	my_color = color
+	_peer = WebSocketMultiplayerPeer.new()
+	var err: int = _peer.create_server(port)
+	if err != OK:
+		push_warning("net: could not host on port %d (err %d)" % [port, err])
+		is_host = false
+		return
+	is_server = true
+	connected = true
+	multiplayer.multiplayer_peer = _peer
+	multiplayer.peer_disconnected.connect(_on_server_peer_left)
+	_start_announce(port)
+	print("net: hosting on ", local_ip(), ":", port)
+
+
+## Best WiFi/LAN address of this device, for a friend to type in.
+func local_ip() -> String:
+	for a: String in IP.get_local_addresses():
+		if a.begins_with("192.168.") or a.begins_with("10.") or a.begins_with("172."):
+			return a
+	return "127.0.0.1"
+
+
+# --- find a host on the same WiFi by UDP broadcast ---
+var _announce: PacketPeerUDP
+var _finder: PacketPeerUDP
+
+func _start_announce(port: int) -> void:
+	_announce = PacketPeerUDP.new()
+	_announce.set_broadcast_enabled(true)
+	_announce.set_dest_address("255.255.255.255", announce_port)
+
+
+func _poll_announce(port: int) -> void:
+	if _announce != null:
+		_announce.put_packet(("AURAMELON:%d" % port).to_utf8_buffer())
+
+
+## Listen briefly for a host's broadcast; returns its "ip:port" or "" if none found.
+func find_host_url() -> String:
+	if _finder == null:
+		_finder = PacketPeerUDP.new()
+		_finder.bind(announce_port)
+	var tries: int = 0
+	while tries < 1 and _finder.get_available_packet_count() > 0:
+		var pkt: PackedByteArray = _finder.get_packet()
+		var ip: String = _finder.get_packet_ip()
+		var txt: String = pkt.get_string_from_utf8()
+		if txt.begins_with("AURAMELON:"):
+			return "ws://%s:%s" % [ip, txt.substr(10)]
+	return ""
+
+
 func _on_connected() -> void:
 	connected = true
 	rpc_id(1, "join", my_room, my_color)
@@ -86,6 +146,18 @@ func push(data: PackedFloat32Array) -> void:
 	for other: int in _room_of:
 		if other != id and _room_of[other] == room:
 			rpc_id(other, "recv", id, int(_color_of.get(id, 0)), data)
+	# the host is a player too, so it sees clients in its own room
+	if is_host and room == my_room:
+		remote_updated.emit(id, decode(data, int(_color_of.get(id, 0))))
+
+
+## Host: send our own pose to every client in our room.
+func host_send(data: PackedFloat32Array) -> void:
+	if not is_host:
+		return
+	for peer: int in _room_of:
+		if _room_of[peer] == my_room:
+			rpc_id(peer, "recv", 1, my_color, data)
 
 
 # ---------------------------------------------------------------- server -> client
