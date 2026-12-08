@@ -22,11 +22,4 @@ const WORLD_RADIUS := 115.0        # the neighbourhood is fenced in by fog and a
 const INTRO_CENTER := Vector3(0.0, 0.0, 600.0)
 const FOREST_CENTER := Vector3(0.0, 0.0, -1500.0)
 
-# --- Multiplayer (internet relay) ---
-# Leave SERVER_URL empty for single-player. To turn multiplayer on, run the relay server
-# (see server/README.md) somewhere and put its address here, e.g. "ws://1.2.3.4:9000"
-# (or "wss://your.domain" behind a TLS proxy). Everyone on the same SERVER_URL + ROOM shares a world.
-const SERVER_URL := ""
-const SERVER_PORT := 9000          # the port the relay listens on (server mode)
-const DEFAULT_ROOM := "melon"      # friends sharing this build land in the same room
-const NET_HZ := 20.0               # pose updates per second
+const DREAM_CENTER := Vector3(1500.0, 0.0, 0.0)

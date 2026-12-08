@@ -174,6 +174,19 @@ void fragment() {
 	gb.cull_mode = BaseMaterial3D.CULL_DISABLED
 	gb.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP
 	add.call("grassblades", gb, 1.0)
+	# --- Dreamcore ---
+	add.call("mosaic", _std("mosaic", Color(1, 1, 1), 0.25, 0.1), 1.0)
+	add.call("mosaic_ceil", _std("mosaic", Color(0.85, 0.92, 0.95), 0.3), 1.2)
+	add.call("clouds", _std("clouds", Color(1, 1, 1), 0.9), 4.5)
+	add.call("whitetile", _std("whitetile", Color(1, 1, 1), 0.3), 1.5)
+	add.call("ceiltile", _std("ceiltile", Color(1, 1, 1), 0.85), 1.2)
+	add.call("pillar", _std("", Color(0.95, 0.96, 0.97), 0.4), 1.0)
+	add.call("pillar_band", _std("mosaic", Color(0.9, 1.0, 1.0), 0.3), 0.6)
+	add.call("rainbow", _std("rainbow", Color(1, 1, 1), 0.4), 1.0)
+	add.call("slide_red", _std("", Color(0.75, 0.12, 0.1), 0.35), 1.0)
+	add.call("slide_purple", _std("", Color(0.45, 0.2, 0.62), 0.35), 1.0)
+	add.call("planter", _std("", Color(0.9, 0.9, 0.92), 0.5), 1.0)
+	add.call("monster_skin", _std("", Color(0.02, 0.02, 0.025), 1.0), 1.0)
 	var water := ShaderMaterial.new()
 	var sh := Shader.new()
 	sh.code = """shader_type spatial;
@@ -192,3 +205,6 @@ void fragment() {
 """
 	water.shader = sh
 	add.call("water", water, 1.0)
+	var dark_water := water.duplicate()
+	add.call("pool_water", water, 1.0)
+	add.call("dark_water", dark_water, 1.0)

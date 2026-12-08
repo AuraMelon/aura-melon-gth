@@ -98,19 +98,6 @@ jobs:
           "$GODOT" --headless --path . --fixed-fps 72 -- --gorillatest | tee gtest.log
           grep -q "GORILLATEST PASS" gtest.log
 
-      - name: Run the multiplayer relay test (server + two clients)
-        run: |
-          "$GODOT" --headless --path . -- --server > srv.log 2>&1 &
-          SRV=$!
-          sleep 6
-          grep -q "relay listening" srv.log
-          "$GODOT" --headless --path . -- --nettest=A --neturl=ws://127.0.0.1:9000 > a.log 2>&1 &
-          "$GODOT" --headless --path . -- --nettest=B --neturl=ws://127.0.0.1:9000 > b.log 2>&1 &
-          wait %2 %3 || true
-          kill $SRV 2>/dev/null || true
-          grep -q "NETTEST A PASS" a.log
-          grep -q "NETTEST B PASS" b.log
-
       - name: Export the APK
         run: |
           mkdir -p build
@@ -118,28 +105,19 @@ jobs:
           ls -la build
           test -s build/MonsterEscapeVR.apk
 
-      - name: Export the Linux relay server
-        run: |
-          "$GODOT" --headless --path . --export-release "Server Linux" "$PWD/build/AuraMelonServer.x86_64" || true
-          ls -la build
-          test -s build/AuraMelonServer.x86_64
-          chmod +x build/AuraMelonServer.x86_64
-
       - name: Upload APK as a build artifact
         uses: actions/upload-artifact@v4
         with:
           name: MonsterEscapeVR-apk
-          path: |
-            build/MonsterEscapeVR.apk
-            build/AuraMelonServer.x86_64
+          path: build/MonsterEscapeVR.apk
+
 
       - name: Publish APK on the Releases page
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-apk
           name: Modded by Aura Melon (latest APK)
-          body: "Sideload MonsterEscapeVR.apk onto a Meta Quest 2, Quest 3 or Quest Pro. For multiplayer, run AuraMelonServer.x86_64 on a Linux host and set SERVER_URL in scripts/config.gd (see server/README.md)."
-          files: |
-            build/MonsterEscapeVR.apk
-            build/AuraMelonServer.x86_64
+          body: "Sideload MonsterEscapeVR.apk onto a Meta Quest 2, Quest 3 or Quest Pro."
+          files: build/MonsterEscapeVR.apk
+
           make_latest: true

@@ -10,17 +10,16 @@ const Neighbourhood = preload("res://scripts/world/neighbourhood.gd")
 const Intro = preload("res://scripts/world/intro.gd")
 const Props = preload("res://scripts/world/props.gd")
 const Forest = preload("res://scripts/world/forest.gd")
-const Netcode = preload("res://scripts/net/netcode.gd")
-const RemotePlayer = preload("res://scripts/net/remote_player.gd")
-const Computer = preload("res://scripts/world/computer.gd")
+const Dreamcore = preload("res://scripts/world/dreamcore.gd")
 
-enum Place { INTRO, FALLING, TOWN, FOREST, WARPING }
+enum Place { INTRO, FALLING, TOWN, FOREST, WARPING, DREAM, SLIDING }
 
 var xr_active: bool = false
 var player = null
 var town = null
 var intro = null
 var forest = null
+var dreamcore = null
 var place: int = Place.INTRO
 
 var world_env: WorldEnvironment
@@ -28,38 +27,21 @@ var env_day: Environment
 var env_dusk: Environment
 var env_indoor: Environment
 var env_forest: Environment
+var env_dream: Environment
 var sun: DirectionalLight3D
 var moon: DirectionalLight3D
 var _fade_quad: MeshInstance3D
 var _fade_mat: StandardMaterial3D
 var _ambience: AudioStreamPlayer
+var _dream_music: AudioStreamPlayer
 var _whoosh: AudioStreamPlayer
 var _taps: Array[AudioStreamPlayer3D] = []
 var _tap_i: int = 0
 var _motes: CPUParticles3D
 
-# multiplayer
-var net = null
-var remotes: Dictionary = {}        # peer id -> RemotePlayer
-var _net_accum: float = 0.0
-var _my_color: int = 0
-var _nettest: bool = false
-var computer = null
-
 
 func _ready() -> void:
 	var t0: int = Time.get_ticks_msec()
-	# The relay server runs this same program with --server: no world, no player, just the relay.
-	net = Netcode.new()
-	net.name = "Net"
-	add_child(net)
-	if "--server" in OS.get_cmdline_args() or "--server" in OS.get_cmdline_user_args():
-		get_viewport().disable_3d = true
-		net.start_server(Config.SERVER_PORT)
-		print("Aura Melon relay server up")
-		return
-	net.remote_updated.connect(_on_remote_updated)
-	net.remote_left.connect(_on_remote_left)
 	xr_active = _init_xr()
 	_build_environment()
 	town = Neighbourhood.new()
@@ -74,20 +56,16 @@ func _ready() -> void:
 	forest.name = "Forest"
 	add_child(forest)
 	forest.build(Config.FOREST_CENTER)
+	dreamcore = Dreamcore.new()
+	dreamcore.name = "Dreamcore"
+	add_child(dreamcore)
+	dreamcore.build(self, Config.DREAM_CENTER)
+	forest.caught.connect(_on_forest_caught)
 
 	player = PlayerRig.new()
 	player.xr_active = xr_active
 	add_child(player)
 	player.hand_tapped.connect(_on_tap)
-	_my_color = randi() % 8
-	if Config.SERVER_URL != "":
-		net.start_client(Config.SERVER_URL, Config.DEFAULT_ROOM, _my_color)
-	var sp: Vector3 = town.spawn
-	computer = Computer.new()
-	var cpos := Vector3(sp.x + 2.2, 0.0, sp.z + 0.4)
-	var toward := sp - cpos
-	computer.setup(self, cpos, atan2(toward.x, toward.z))
-	add_child(computer)
 	_build_overlay()
 	_build_audio()
 	_build_motes()
@@ -111,12 +89,10 @@ func _ready() -> void:
 		var g = load("res://scripts/tests/gorilla_test.gd").new()
 		g.main = self
 		add_child(g)
-	for a: String in args:
-		if a.begins_with("--nettest="):
-			var nt = load("res://scripts/tests/net_test.gd").new()
-			nt.main = self
-			nt.tag = a.substr(a.find("=") + 1)
-			add_child(nt)
+	if "--dreamshot" in args:
+		var d = load("res://scripts/tests/dreamshot.gd").new()
+		d.main = self
+		add_child(d)
 
 
 func _init_xr() -> bool:
@@ -213,6 +189,19 @@ func _build_environment() -> void:
 	env_forest.fog_light_color = Color(0.03, 0.036, 0.05)
 	env_forest.fog_light_energy = 1.0
 	env_forest.fog_density = 0.065
+	env_dream = Environment.new()
+	env_dream.background_mode = Environment.BG_COLOR
+	env_dream.background_color = Color(0.03, 0.05, 0.07)
+	env_dream.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env_dream.ambient_light_color = Color(0.5, 0.65, 0.75)
+	env_dream.ambient_light_energy = 0.5
+	env_dream.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env_dream.fog_enabled = true
+	env_dream.fog_light_color = Color(0.08, 0.12, 0.16)
+	env_dream.fog_density = 0.022
+	env_dream.glow_enabled = true
+	env_dream.glow_intensity = 0.5
+	env_dream.glow_bloom = 0.15
 
 	sun = DirectionalLight3D.new()
 	sun.name = "Sun"
@@ -240,6 +229,7 @@ func _use_env(kind: String) -> void:
 		"indoor": world_env.environment = env_indoor
 		"dusk": world_env.environment = env_dusk
 		"forest": world_env.environment = env_forest
+		"dream": world_env.environment = env_dream
 	var day: bool = kind == "day" or kind == "indoor"
 	sun.visible = day
 	moon.visible = kind == "dusk" or kind == "forest"
@@ -301,6 +291,10 @@ func _build_audio() -> void:
 	_ambience.stream = _loop("res://audio/ambience.wav")
 	_ambience.volume_db = -6.0
 	add_child(_ambience)
+	_dream_music = AudioStreamPlayer.new()
+	_dream_music.stream = _loop("res://audio/dream_music.wav")
+	_dream_music.volume_db = -9.0
+	add_child(_dream_music)
 	_whoosh = AudioStreamPlayer.new()
 	_whoosh.stream = load("res://audio/whoosh.wav")
 	_whoosh.volume_db = -2.0
@@ -408,6 +402,55 @@ func go_forest(fade: bool = true) -> void:
 		tw.tween_callback(func() -> void: _fade_quad.visible = false)
 
 
+## Arrive in Dreamcore (bottom of the purple slide).
+func go_dream(fade: bool = true) -> void:
+	place = Place.DREAM
+	_use_env("dream")
+	_ambience.stop()
+	forest.set_active(false, player)
+	_dream_music.play()
+	player.bound_center = Vector2(dreamcore.spawn.x, dreamcore.spawn.z)
+	player.bound_radius = 60.0
+	player.reset_motion()
+	player.teleport_to(Vector2(dreamcore.spawn.x, dreamcore.spawn.z), 0.0)
+	if fade:
+		_fade_quad.visible = true
+		_fade_mat.albedo_color = Color(0.45, 0.2, 0.62, 1.0)
+		var tw: Tween = create_tween()
+		tw.tween_property(_fade_mat, "albedo_color:a", 0.0, 1.8)
+		tw.tween_callback(func() -> void: _fade_quad.visible = false)
+
+
+func ride_slide(from: Vector3) -> void:
+	if place == Place.SLIDING:
+		return
+	place = Place.SLIDING
+	player.enabled = false
+	_whoosh.play()
+	var tw: Tween = create_tween()
+	var prev: Vector3 = player.global_position
+	for i in range(1, 11):
+		var t: float = float(i) / 10.0
+		var ang: float = t * 3.0 * TAU
+		var pz := Vector3(from.x + cos(ang) * 1.6, from.y - t * 9.0, from.z + sin(ang) * 1.6)
+		tw.tween_method(_ride_to, prev, pz, 0.22)
+		prev = pz
+	tw.tween_callback(func() -> void:
+		player.enabled = true
+		_warp(Color(0.45, 0.2, 0.62), func() -> void: go_dream(true)))
+
+
+func _ride_to(pos: Vector3) -> void:
+	player.global_position = pos
+
+
+## The forest chaser caught you: black-out scream, wake back at the forest entrance.
+func _on_forest_caught() -> void:
+	if place != Place.FOREST:
+		return
+	_warp(Color(0.0, 0.0, 0.0), func() -> void: go_forest(true))
+
+
 ## A quick flash into `then` (portal warps).
 func _warp(col: Color, then: Callable) -> void:
 	place = Place.WARPING
@@ -458,81 +501,13 @@ func _process(_delta: float) -> void:
 		elif _hand_or_head_near(forest.exit_pos + Vector3(0, 1.4, 0), 0.9, 1.3):
 			_warp(Color(0.3, 0.6, 1.0), func() -> void:
 				_enter_town(Vector2(town.black.return_spawn.x, town.black.return_spawn.z), town.black.return_yaw, true, Color(0.3, 0.6, 1.0), town.black.return_spawn.y + 1.2))
-	_net_tick(_delta)
+		elif forest.slide_base != Vector3.ZERO and Vector2(head.x - forest.slide_base.x, head.z - forest.slide_base.z).length() < 1.3 and head.y < forest.slide_base.y + 3.6:
+			ride_slide(forest.slide_top)
+	elif place == Place.DREAM:
+		if head.y < -20.0:
+			go_dream(false)
+		elif _hand_or_head_near(dreamcore.exit_pos, 1.0, 1.3):
+			_dream_music.stop()
+			_warp(Color(0.3, 0.6, 1.0), func() -> void: go_forest(true))
 
 
-# ------------------------------------------------------------------ multiplayer
-
-## Which shared area the player is in (remote avatars only show if they match yours).
-func _area() -> int:
-	if place == Place.FOREST:
-		return 2
-	if place == Place.TOWN:
-		return 1
-	return 0
-
-
-## Host a lobby on this device (same-WiFi play, no outside server).
-func net_host() -> void:
-	for id: int in remotes.keys():
-		_on_remote_left(id)
-	net.start_host(Config.SERVER_PORT, Config.DEFAULT_ROOM, _my_color)
-
-
-## Join a host on the same WiFi, found automatically, or by a typed ws:// / ip address.
-func net_join(url: String) -> void:
-	for id: int in remotes.keys():
-		_on_remote_left(id)
-	if not url.begins_with("ws"):
-		url = "ws://%s:%d" % [url, Config.SERVER_PORT]
-	net.start_client(url, Config.DEFAULT_ROOM, _my_color)
-
-
-func _net_tick(delta: float) -> void:
-	if net == null or _nettest or not (net.connected or net.is_host):
-		return
-	if net.is_host:
-		net._poll_announce(Config.SERVER_PORT)
-	_net_accum += delta
-	if _net_accum < 1.0 / Config.NET_HZ:
-		return
-	_net_accum = 0.0
-	var head: Transform3D = player.camera.global_transform
-	var l := Transform3D(player.hand_basis(0), player.fist_world(0))
-	var r := Transform3D(player.hand_basis(1), player.fist_world(1))
-	var data: PackedFloat32Array = Netcode.encode(head, l, r, player._curl[0], player._curl[1], _area())
-	if net.is_host:
-		net.host_send(data)
-	else:
-		net.send_pose(data)
-	# drop avatars we have not heard from in a while
-	var now: float = Time.get_ticks_msec() * 0.001
-	for id: int in remotes.keys():
-		if now - (remotes[id] as RemotePlayer).last_seen > 2.0:
-			_on_remote_left(id)
-
-
-func _on_remote_updated(id: int, pose: Dictionary) -> void:
-	var rp: RemotePlayer = remotes.get(id, null)
-	if rp == null:
-		rp = RemotePlayer.new()
-		add_child(rp)
-		rp.set_color(int(pose["color"]))
-		remotes[id] = rp
-	rp.visible = int(pose["area"]) == _area()
-	rp.apply(pose, Time.get_ticks_msec() * 0.001)
-
-
-## Switch which room (lobby) we are in - the retro computer calls this.
-func change_room(code: String) -> void:
-	if net != null:
-		net.set_room(code)
-	for id: int in remotes.keys():
-		_on_remote_left(id)
-
-
-func _on_remote_left(id: int) -> void:
-	var rp: RemotePlayer = remotes.get(id, null)
-	if rp != null:
-		rp.queue_free()
-		remotes.erase(id)

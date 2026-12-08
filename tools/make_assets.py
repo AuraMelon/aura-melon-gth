@@ -219,6 +219,70 @@ yy = np.linspace(0, 1, 256)[:, None]
 ga[..., :3] *= (0.55 + 0.6 * (1 - yy))[..., None]
 save(ga, "grassblades.png")
 
+# ---- Dreamcore pool mosaic: small teal tiles with grout
+mos = np.zeros((N, N, 3))
+cell = N // 32
+r = np.random.default_rng(55)
+for gy in range(32):
+    for gx in range(32):
+        base = np.array([0.12, 0.52, 0.55]) * r.uniform(0.8, 1.15)
+        if r.random() < 0.12:
+            base = np.array([0.9, 0.95, 0.95]) * r.uniform(0.85, 1.0)   # a few pale tiles
+        elif r.random() < 0.1:
+            base = np.array([0.07, 0.3, 0.42]) * r.uniform(0.8, 1.1)    # a few deep ones
+        mos[gy*cell:(gy+1)*cell, gx*cell:(gx+1)*cell] = base
+grout = np.ones((N, N))
+for i in range(0, N, cell):
+    grout[i:i+2, :] = 0.45; grout[:, i:i+2] = 0.45
+mos *= grout[..., None]
+mos += (tnoise(N, 80, 2, 70)[..., None] - 0.5) * 0.04
+save(mos, "mosaic.png")
+
+# ---- cloud wallpaper: sky blue with soft white clouds (tileable)
+yy = np.linspace(0, 1, N)[:, None, None]
+top = np.array([0.20, 0.5, 0.92])[None, None]
+bot = np.array([0.45, 0.72, 0.98])[None, None]
+sky = top * (1 - yy) + bot * yy
+sky = np.repeat(sky, N, axis=1) if sky.shape[1] == 1 else sky
+clouds = np.zeros((N, N))
+Y, X = np.ogrid[0:N, 0:N]
+for i in range(16):
+    cx, cy = r.uniform(0, N), r.uniform(40, N - 40)
+    for b in range(r.integers(3, 6)):
+        bx = cx + r.uniform(-55, 55); by = cy + r.uniform(-14, 14)
+        rr = r.uniform(22, 44)
+        for ox in (-N, 0, N):
+            clouds += np.exp(-(((X - bx - ox) ** 2 + ((Y - by) * 2.4) ** 2) / rr ** 2))
+from PIL import Image as _I
+clouds = np.array(_I.fromarray((np.clip(clouds,0,1)*255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2.2))) / 255.0
+clouds = np.clip((clouds - 0.25) / 0.55, 0, 1)      # crisp edges, blue sky stays between
+white = np.array([1.0, 1.0, 1.0])[None, None]
+sky = sky * (1 - clouds[..., None]) + white * clouds[..., None]
+save(sky, "clouds.png")
+
+# ---- white floor tile (large cells, grout)
+wt = np.ones((N, N)) * 0.9
+c2 = N // 8
+for i in range(0, N, c2):
+    wt[i:i+3, :] = 0.62; wt[:, i:i+3] = 0.62
+wt += (tnoise(N, 60, 2, 71) - 0.5) * 0.05
+save(np.stack([wt, wt, wt*0.99], -1), "whitetile.png")
+
+# ---- acoustic ceiling tile (grid + speckle)
+ct = 0.82 + 0.06 * tnoise(N, 90, 2, 72) + 0.03 * rng.random((N, N))
+cc = N // 4
+for i in range(0, N, cc):
+    ct[i:i+3, :] = 0.6; ct[:, i:i+3] = 0.6
+save(np.stack([ct, ct*0.99, ct*0.96], -1), "ceiltile.png")
+
+# ---- rainbow slide stripes (across the width)
+rb = np.zeros((64, 64, 3))
+bands = [(0.85,0.15,0.15),(0.95,0.5,0.15),(0.95,0.9,0.2),(0.2,0.7,0.25),(0.2,0.4,0.8)]
+for i,c in enumerate(bands):
+    rb[:, i*12:(i+1)*12] = c
+rb[:, 60:] = bands[-1]
+Image.fromarray((rb*255).astype(np.uint8)).save("textures/rainbow.png")
+
 # =========================================================== audio
 SR = 22050
 def wav(name, x):
@@ -346,4 +410,49 @@ for k in range(2):
     s0 = int(k * 0.55 * SR); mm = int(0.25 * SR); q = np.arange(mm) / SR
     step_snd[s0:s0 + mm] += (lp_fast(rng.standard_normal(mm), 0.08) * 3 + np.sin(2 * np.pi * 70 * q)) * np.exp(-q * 18)
 wav("steps.wav", step_snd / (np.abs(step_snd).max() + 1e-9) * 0.9)
+
+# ---- scream for the forest monster
+m = int(2.6 * SR); tt = np.arange(m) / SR
+f0 = 520 - 120 * tt + 60 * np.sin(2 * np.pi * 6 * tt)
+ph = 2 * np.pi * np.cumsum(f0) / SR
+voice = np.sin(ph) + 0.6 * np.sin(2.01 * ph) + 0.4 * np.sin(3.02 * ph) + 0.25 * np.sin(5.03 * ph)
+voice = np.tanh(voice * 2.2)
+noise = lp_fast(rng.standard_normal(m), 0.4) * 0.6
+env = np.clip(np.sin(np.pi * np.clip(tt / 2.4, 0, 1)) ** 0.6, 0, 1)
+scr = (voice * 0.7 + noise * 0.5) * env
+wav("scream.wav", scr / (np.abs(scr).max() + 1e-9) * 0.98)
+
+# ---- eerie dreamcore music box (original slow melody in a minor key, with wow/flutter + drone)
+def tone(freq, dur, t0, amp, buf):
+    n = int(dur * SR); s0 = int(t0 * SR)
+    if s0 + n >= len(buf): n = len(buf) - s0 - 1
+    if n <= 0: return
+    q = np.arange(n) / SR
+    wow = 1.0 + 0.004 * np.sin(2 * np.pi * 5.5 * q)       # music-box flutter
+    ph = 2 * np.pi * np.cumsum(freq * wow) / SR
+    env = np.exp(-q * 3.2) * (1 - np.exp(-q * 400))
+    v = (np.sin(ph) + 0.5 * np.sin(2 * ph) + 0.25 * np.sin(3 * ph) * np.exp(-q * 8)) * env * amp
+    buf[s0:s0 + n] += v
+T = 24.0; n = int(T * SR); t = np.arange(n) / SR
+buf = np.zeros(n)
+A3 = 220.0
+def nt(semi): return A3 * 2 ** (semi / 12.0)
+# a wandering, slightly-off minor lullaby (semitone steps, original)
+mel = [0, 3, 7, 10, 7, 3, 5, 2, 0, -2, 0, 3, 7, 12, 10, 7, 3, 0, 2, 3]
+beat = 0.62
+for i, sm in enumerate(mel):
+    tone(nt(sm + 12), beat * 0.95, i * beat, 0.5, buf)
+    if i % 2 == 0:
+        tone(nt(sm), beat * 1.8, i * beat, 0.22, buf)     # lower echo
+# a low, uneasy drone underneath
+drone = (np.sin(2 * np.pi * 55 * t) * 0.18 + np.sin(2 * np.pi * 82.4 * t + 1) * 0.1) * (0.6 + 0.4 * np.sin(2 * np.pi * t / 12.0))
+buf = buf + drone
+# gentle reverb (a few delayed copies)
+rev = buf.copy()
+for d, g in [(0.09, 0.4), (0.17, 0.3), (0.26, 0.2), (0.4, 0.12)]:
+    k = int(d * SR)
+    rev[k:] += buf[:-k] * g
+buf = np.tanh(rev * 0.8)
+wav("dream_music.wav", loopify(buf / (np.abs(buf).max() + 1e-9) * 0.7, 1.5))
+
 print("assets ok")

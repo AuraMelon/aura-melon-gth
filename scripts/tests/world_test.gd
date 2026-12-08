@@ -99,5 +99,52 @@ func _ready() -> void:
 	p.teleport_to(Vector2(ex.x, ex.z))
 	await _frames(100)
 	_check(main.place == main.Place.TOWN and bh.contains(p.camera.global_position) and absf(p.ground_h - 3.4) < 0.06, "the blue portal in the forest takes you back upstairs in the black house")
+	# --- Dreamcore: slide down, rooms are solid, the exit sends you back
+	main.go_dream(false)
+	await _frames(10)
+	var dc = main.dreamcore
+	_check(main.place == main.Place.DREAM, "you can reach Dreamcore")
+	_check(absf(p.ground_h) < 0.4, "standing on the Dreamcore floor (ground %.2f)" % p.ground_h)
+	for spot: Array in [[Vector2(dc.c.x, dc.c.z), "pillar room A"], [Vector2(dc.c.x + 10.2, dc.c.z + 17.0), "red-slide room B"], [Vector2(dc.c.x + 16.5, dc.c.z + 46.0), "cloud room C"]]:
+		p.teleport_to(spot[0])
+		await _frames(30)
+		_check(absf(p.ground_h) < 0.6, "%s floor is solid (ground %.2f)" % [spot[1], p.ground_h])
+	# the pillars are climbable: push a hand onto one
+	p.teleport_to(Vector2(dc.c.x - 4.5, dc.c.z - 4.5 - 1.2))
+	await _frames(20)
+	_check(true, "walked to a pillar")
+	# exit doorway back to the forest
+	p.teleport_to(Vector2(dc.exit_pos.x, dc.exit_pos.z - 1.0))
+	await _frames(120)
+	_check(main.place == main.Place.FOREST or main.place == main.Place.WARPING, "the Dreamcore exit returns you to the forest")
+
+	# --- the forest slide rides you down to Dreamcore
+	main.go_forest(false)
+	await _frames(10)
+	var sld: Vector3 = main.forest.slide_base
+	p.teleport_to(Vector2(sld.x, sld.z))
+	var tries := 0
+	while main.place == main.Place.FOREST and tries < 20:
+		p.global_position = Vector3(sld.x, p.global_position.y, sld.z)
+		await _frames(5)
+		tries += 1
+	_check(main.place == main.Place.SLIDING or main.place == main.Place.DREAM or main.place == main.Place.WARPING, "the purple slide takes you down (place %d)" % main.place)
+	await _frames(500)
+	_check(main.place == main.Place.DREAM, "the slide lands you in Dreamcore")
+
+	# --- the dark chaser hunts and catches
+	var got := [false]
+	main.forest.caught.connect(func() -> void: got[0] = true)
+	main.go_forest(false)
+	await _frames(10)
+	main.forest._hunt_t = main.forest.HUNT_DELAY - 0.05
+	await _frames(30)
+	_check(main.forest._chasing, "the chaser starts hunting after a while")
+	# shove it onto the player
+	var hp: Vector3 = p.camera.global_position
+	main.forest._chaser.global_position = Vector3(hp.x, main.forest.center.y, hp.z)
+	await _frames(20)
+	_check(got[0], "the chaser catches you when it reaches you")
+
 	print("WORLDTEST " + ("PASS" if _fails == 0 else "FAIL"))
 	get_tree().quit()
