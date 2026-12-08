@@ -1,46 +1,47 @@
 extends XROrigin3D
 ## The player: a VR rig that moves like a gorilla.
-##   Push your fists against the ground, trees, rocks or pylons and pull/push your arms
-##   to move yourself. Let go while swinging and you keep your momentum (and fly if you
-##   push down hard). Right stick snap-turns for comfort.
-## Without a headset it falls back to keyboard + mouse (WASD, Shift, mouse look) so the
-## game can be tested on a desktop.
+##   Push your hands against the ground, walls, roofs or trees and pull/push your arms to move
+##   yourself. Let go while swinging and you keep your momentum. Right stick snap-turns.
+## Only the head and the hands collide. The ground under you is whatever the physics world has
+## under your head (lawns, roofs, decks), and your virtual head height above it never changes:
+## standing on a chair or crouching in real life does not move you.
+## Without a headset it falls back to keyboard + mouse (WASD, mouse look) for testing.
 
 const Config = preload("res://scripts/config.gd")
 const GorillaLocomotion = preload("res://scripts/gorilla_locomotion.gd")
+const PlayerArms = preload("res://scripts/player_arms.gd")
+
+signal hand_tapped(i: int, strength: float, pos: Vector3)
 
 var xr_active: bool = false
-var obstacles = null                 # ObstacleGrid
-var bound_center: Vector2 = Vector2.ZERO
-var bound_radius: float = Config.MAP_RADIUS
 var enabled: bool = true
-var stamina: float = Config.STAMINA_MAX   # desktop sprint only
-var sprinting: bool = false
-
-# Movement input injected from outside (used by the automated tests).
-var sim_input: Vector2 = Vector2.ZERO
-var sim_sprint: bool = false
+var bound_center: Vector2 = Vector2.ZERO
+var bound_radius: float = Config.WORLD_RADIUS
+var sim_input: Vector2 = Vector2.ZERO      # desktop / tests
 
 var camera: Camera3D
 var left_hand: Node3D = null
 var right_hand: Node3D = null
-var fists: Array[Node3D] = []       # the visible fists (virtual hands) - these are what touch things
-var hud_anchor: Node3D
+var fists: Array[Node3D] = []              # where the visible hands are (followers in VR)
 
-# Gorilla locomotion state
 var vel: Vector3 = Vector3.ZERO
 var pinned: Array[bool] = [false, false]
-var loco = null                      # GorillaLocomotion (hand-follower physics)
+var loco = null
+var arms = null
+var ground_h: float = 0.0                  # height of the surface under the head
 var _tracked_world: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
-
-# Body model
-
-var _exhausted: bool = false
 var _turn_ready: bool = true
-var _stand_h: float = 1.6      # estimated standing eye height (auto-calibrated)
-var _drop: float = 0.6         # current ground raise, follows _stand_h
+var _stand_h: float = 1.6
+var _drop: float = 0.6
 var _last_offset: float = 0.0
-var _calib_t: float = 0.0       # seconds spent calibrating since the last respawn
+var _calib_t: float = 0.0
+var _yaw: float = 0.0
+var _curl: Array[float] = [0.0, 0.0]
+var _was_touching: Array[bool] = [false, false]
+var _wait_ground: int = 0          # frames to wait for the physics world after a teleport
+var _shape := SphereShape3D.new()
+var _q := PhysicsShapeQueryParameters3D.new()
+var _ray := PhysicsRayQueryParameters3D.new()
 
 
 func _ready() -> void:
@@ -49,64 +50,25 @@ func _ready() -> void:
 		camera = XRCamera3D.new()
 	else:
 		camera = Camera3D.new()
-		camera.position = Vector3(0.0, 1.7, 0.0)
+		camera.position = Vector3(0.0, 1.0, 0.0)
 	camera.name = "Camera"
-	camera.near = 0.05
-	camera.far = 400.0
+	camera.near = 0.04
+	camera.far = 500.0
 	add_child(camera)
-	# Head torch: a soft cone of light from the forehead, bright enough to see by, not to flood the scene.
-	var torch := SpotLight3D.new()
-	torch.name = "HeadTorch"
-	torch.light_color = Color(1.0, 0.93, 0.78)
-	torch.light_energy = 2.2
-	torch.spot_range = 20.0
-	torch.spot_angle = 30.0
-	torch.spot_angle_attenuation = 1.6
-	torch.spot_attenuation = 1.0
-	torch.shadow_enabled = false
-	camera.add_child(torch)
-
 	if xr_active:
 		left_hand = _make_xr_hand(&"left_hand")
 		right_hand = _make_xr_hand(&"right_hand")
-		hud_anchor = left_hand
 	else:
-		left_hand = _make_fake_hand(Vector3(-0.3, 1.0, -0.35))
-		right_hand = _make_fake_hand(Vector3(0.3, 1.0, -0.35))
+		left_hand = _make_fake_hand(Vector3(-0.28, 0.45, -0.35))
+		right_hand = _make_fake_hand(Vector3(0.28, 0.45, -0.35))
 	for i in 2:
-		var fist := Node3D.new()
-		fist.name = "FistL" if i == 0 else "FistR"
-		add_child(fist)
-		fists.append(fist)
-		hud_anchor = Node3D.new()
-		hud_anchor.position = Vector3(-0.3, -0.22, -0.65)
-		hud_anchor.rotation_degrees = Vector3(70.0, 0.0, 0.0)
-		camera.add_child(hud_anchor)
-	_build_body()
-
-
-# ------------------------------------------------------------------- model
-# The player is the grey ape (models/player_ape.glb, rigged, no legs, no head: the camera is the head).
-# The model sits under the headset and turns with it. Each arm is solved with two-bone IK so the
-# hand lands exactly on your fist, the hand takes the controller's rotation and the fingers curl with
-# the grip button.
-
-const PlayerApe = preload("res://scripts/player_ape.gd")
-const APE_PATH := "res://models/player_ape.glb"                  # first person: no head (the headset is the head)
-const APE_MIRROR_PATH := "res://models/player_ape_mirror.glb"    # full ape, only the lobby mirror camera sees it
-const LAYER_MIRROR := 2          # visual layer 2 (bit value 2): the mirror's ape
-const LAYER_FIRST := 4           # visual layer 3 (bit value 4): your own headless ape
-
-var ape = null                   # first-person ape
-var ape_mirror = null            # mirrored copy with a head
-var _yaw: float = 0.0
-var _curl: Array[float] = [0.0, 0.0]
-var _support: float = 0.0       # height of the barrel / wall top you are standing on
-
-# Owner mods
-var fly_mode: bool = false
-var fly_speed: float = 6.0
-var noclip: bool = false
+		var f := Node3D.new()
+		f.name = "HandL" if i == 0 else "HandR"
+		add_child(f)
+		fists.append(f)
+	arms = PlayerArms.new()
+	if not arms.build(self, "res://models/player_arms.glb"):
+		arms = null
 
 
 func _make_xr_hand(tracker_name: StringName) -> XRController3D:
@@ -124,58 +86,6 @@ func _make_fake_hand(local_pos: Vector3) -> Node3D:
 	return hand
 
 
-func _build_body() -> void:
-	ape = PlayerApe.new()
-	if not ape.build(self, APE_PATH, Vector3(0.0, 0.515, 0.10), LAYER_FIRST, false):
-		ape = null
-	ape_mirror = PlayerApe.new()
-	if ape_mirror.build(self, APE_MIRROR_PATH, Vector3(0.0, 0.515, 0.20), LAYER_MIRROR, true):
-		ape_mirror.set_shown(false)
-	else:
-		ape_mirror = null
-	# Your own eyes never see the mirror ape (its head would be around the camera); the mirror camera
-	# never sees the headless one.
-	camera.cull_mask = 0xFFFFF & ~LAYER_MIRROR
-
-
-## The lobby mirror asks for its ape to be shown only while the mirror is being drawn.
-func set_mirror_ape(on: bool) -> void:
-	if ape_mirror != null:
-		ape_mirror.set_shown(on)
-
-
-## Your real arms are short, so the virtual fists reach further: a normal swing of the arms
-## down and back is enough to touch the ground. Scaled about the shoulders.
-func _virtual_hand(hand_local: Vector3) -> Vector3:
-	var c: Vector3 = camera.position
-	var shoulder := Vector3(c.x, c.y - 0.22, c.z)
-	return shoulder + (hand_local - shoulder) * Config.ARM_SCALE
-
-
-func fist_world(i: int) -> Vector3:
-	return _tracked_world[i]     # where the real hand is (used for punching buttons)
-
-
-func _update_body() -> void:
-	if not xr_active:
-		for i in 2:
-			fists[i].transform = (left_hand if i == 0 else right_hand).transform
-	if ape == null:
-		return
-	var fwd: Vector3 = -camera.transform.basis.z
-	if Vector2(fwd.x, fwd.z).length() > 0.25:
-		_yaw = atan2(-fwd.x, -fwd.z)
-	for i in 2:
-		var ctrl: Node3D = left_hand if i == 0 else right_hand
-		var target: float = 0.0
-		if xr_active:
-			target = clampf((ctrl as XRController3D).get_float("grip"), 0.0, 1.0)
-		_curl[i] = move_toward(_curl[i], target, 0.2)
-	ape.update(self, _yaw, _curl)
-	if ape_mirror != null and ape_mirror.node.visible:
-		ape_mirror.update(self, _yaw, _curl)
-
-
 # ----------------------------------------------------------------- helpers
 
 func head_pos2() -> Vector2:
@@ -183,18 +93,23 @@ func head_pos2() -> Vector2:
 	return Vector2(c.x, c.z)
 
 
-func head_forward2() -> Vector2:
-	var f: Vector3 = -camera.global_transform.basis.z
-	var v := Vector2(f.x, f.z)
-	if v.length() < 0.01:
-		return Vector2(0.0, -1.0)
-	return v.normalized()
+func fist_world(i: int) -> Vector3:
+	return _tracked_world[i]
 
 
-func teleport_to(p: Vector2) -> void:
+## Puts the player's head above point p (x, z) standing on whatever is below.
+func teleport_to(p: Vector2, yaw: float = NAN) -> void:
+	if not is_nan(yaw):
+		rotation.y = yaw
 	var c: Vector3 = camera.global_position
 	global_position += Vector3(p.x - c.x, 0.0, p.y - c.z)
+	vel = Vector3.ZERO
 	loco.reset_pending()
+	ground_h = _ground_below(camera.global_position + Vector3.UP * 50.0)
+	if ground_h < -49.0:
+		_wait_ground = 30      # colliders not in the physics space yet: hold still until they are
+		ground_h = global_position.y - _base_floor()
+	global_position.y = _floor_y()
 
 
 func reset_motion() -> void:
@@ -206,15 +121,11 @@ func reset_motion() -> void:
 		_calib_t = 0.0
 		_drop = clampf(_stand_h * Config.EYE_DROP_FRAC, 0.35, 1.6)
 		_last_offset = _offset()
-	global_position.y = _floor_y()
 
 
 func rotate_about_head(angle: float) -> void:
 	var head := Vector3(camera.position.x, 0.0, camera.position.z)
-	var to_head := Transform3D(Basis(), head)
-	var back := Transform3D(Basis(), -head)
-	var rot := Transform3D(Basis(Vector3.UP, angle), Vector3.ZERO)
-	transform = (transform * to_head * rot * back).orthonormalized()
+	transform = (transform * Transform3D(Basis(), head) * Transform3D(Basis(Vector3.UP, angle), Vector3.ZERO) * Transform3D(Basis(), -head)).orthonormalized()
 	loco.turn(angle)
 	loco.reset_pending()
 
@@ -234,47 +145,30 @@ func _unhandled_input(event: InputEvent) -> void:
 # -------------------------------------------------------------------- loop
 
 func _process(delta: float) -> void:
-	_process_move(delta)
-	_update_body()
-
-
-func _process_move(delta: float) -> void:
-	if not enabled:
+	if _wait_ground > 0:
+		_wait_ground -= 1
+		var g: float = _ground_below(camera.global_position + Vector3.UP * 50.0)
+		if g > -49.0:
+			_wait_ground = 0
+			ground_h = g
+			global_position.y = _floor_y()
+		_update_arms()
 		return
-	_update_support()
-
-	if xr_active:
-		calibrate(camera.position.y, delta)
-		apply_height_lock()
-		var turn_x: float = (right_hand as XRController3D).get_vector2("primary").x
-		_snap_turn(turn_x)
-		if fly_mode:
-			_fly_move(delta, (left_hand as XRController3D).get_vector2("primary"))
-			for i in 2:
-				fists[i].transform = (left_hand if i == 0 else right_hand).transform
-			loco.reset_pending()
-			return
-		var virtual: Array = [_virtual_hand(left_hand.position), _virtual_hand(right_hand.position)]
-		gorilla_step(delta, virtual)
-		# The visible fists are the hand followers: they stay on the surface they touched.
-		for i in 2:
-			fists[i].transform = Transform3D((left_hand if i == 0 else right_hand).transform.basis, to_local(loco.follower[i]))
-	else:
-		_desktop_move(delta)
+	if enabled:
+		if xr_active:
+			_vr_move(delta)
+		else:
+			_desktop_move(delta)
+	_update_arms()
 
 
-## Owner fly: the left stick moves you where you look, no gravity, no hand physics.
-func _fly_move(delta: float, stick: Vector2) -> void:
-	var b: Basis = camera.global_transform.basis
-	var dir: Vector3 = (-b.z * stick.y + b.x * stick.x)
-	if dir.length() > 1.0:
-		dir = dir.normalized()
-	vel = Vector3.ZERO
-	loco.velocity = Vector3.ZERO
-	global_position += dir * fly_speed * delta
-	if global_position.y < _floor_y():
-		global_position.y = _floor_y()
-	_constrain()
+func _vr_move(delta: float) -> void:
+	calibrate(camera.position.y, delta)
+	apply_height_lock()
+	_snap_turn((right_hand as XRController3D).get_vector2("primary").x)
+	gorilla_step(delta, [left_hand.position * 1.0, right_hand.position * 1.0])
+	for i in 2:
+		fists[i].transform = Transform3D((left_hand if i == 0 else right_hand).transform.basis, to_local(loco.follower[i]))
 
 
 func _snap_turn(turn_x: float) -> void:
@@ -285,66 +179,124 @@ func _snap_turn(turn_x: float) -> void:
 		_turn_ready = true
 
 
-## Arm-swing locomotion (see gorilla_locomotion.gd, a port of GorillaLocomotion by Another-Axiom,
-## MIT). `locals` holds the two hand positions in the rig's own space (left, right).
+## Arm-swing locomotion (gorilla_locomotion.gd, a port of GorillaLocomotion by Another-Axiom, MIT).
+## `locals` holds the two hand positions in the rig's own space (left, right).
 func gorilla_step(delta: float, locals: Array) -> void:
-	loco.ground_y = 0.0
-	loco.obstacles = obstacles
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	loco.space = space
 	var hands: Array = [global_transform * (locals[0] as Vector3), global_transform * (locals[1] as Vector3)]
 	_tracked_world = [hands[0], hands[1]]
+	var before_xz := Vector2(global_position.x, global_position.z)
 	var move: Vector3 = loco.step(delta, global_position, camera.global_position, hands)
 	global_position += move
 	pinned = [loco.touching[0], loco.touching[1]]
-	if global_position.y < _floor_y():
-		global_position.y = _floor_y()
 	vel = loco.velocity
 	if not (pinned[0] or pinned[1]):
-		_fly(delta)
+		_fall(delta)
 		loco.velocity = vel
-	_constrain()
+	_settle(before_xz)
+	for i in 2:
+		if pinned[i] and not _was_touching[i]:
+			hand_tapped.emit(i, clampf(loco.velocity.length() * 0.2 + 0.3, 0.2, 1.0), loco.follower[i])
+			if xr_active:
+				((left_hand if i == 0 else right_hand) as XRController3D).trigger_haptic_pulse(&"haptic", 120.0, 0.35, 0.06, 0.0)
+		_was_touching[i] = pinned[i]
 
 
-## Height the rig rests at. In VR the rig sits EYE_DROP below the ground, so the ground is that
-## much higher relative to your real floor: your fists, exactly where your real hands are,
-## reach it with a short reach down instead of a deep bend (this is how Gorilla Tag feels:
-## you are a shorter, ape-sized body).
+## Gravity and air drag while no hand touches anything.
+func _fall(delta: float) -> void:
+	vel.y -= Config.GRAVITY * delta
+	var drag: float = maxf(0.0, 1.0 - Config.AIR_DRAG * delta)
+	vel.x *= drag
+	vel.z *= drag
+	global_position += vel * delta
+
+
+## Head collision + standing: push the head out of walls, find the surface under it and keep the
+## virtual feet on it (stepping up curbs and stairs, blocked by anything taller).
+func _settle(prev_xz: Vector2) -> void:
+	_push_head_out()
+	var head: Vector3 = camera.global_position
+	var feet_y: float = global_position.y - _base_floor()
+	var g: float = _ground_below(head)
+	if g > feet_y + Config.STEP_UP and g > ground_h + 0.05:
+		# Too tall to step onto: the body stops at the ledge.
+		global_position.x = prev_xz.x
+		global_position.z = prev_xz.y
+		g = _ground_below(camera.global_position)
+	ground_h = g
+	if global_position.y < _floor_y():
+		global_position.y = _floor_y()
+		if vel.y < 0.0:
+			vel.y = 0.0
+			loco.velocity.y = 0.0
+		var flat := Vector2(vel.x, vel.z).move_toward(Vector2.ZERO, Config.GROUND_FRICTION * get_process_delta_time())
+		vel.x = flat.x
+		vel.z = flat.y
+		loco.velocity = vel
+	var c: Vector3 = camera.global_position
+	var off := Vector2(c.x, c.z) - bound_center
+	if off.length() > bound_radius:
+		var fixed: Vector2 = bound_center + off.normalized() * bound_radius
+		global_position += Vector3(fixed.x - c.x, 0.0, fixed.y - c.z)
+
+
+func _push_head_out() -> void:
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	_shape.radius = Config.HEAD_RADIUS
+	_q.shape = _shape
+	_q.collision_mask = 1
+	_q.motion = Vector3.ZERO
+	for it in 4:
+		_q.transform = Transform3D(Basis(), camera.global_position)
+		var info: Dictionary = space.get_rest_info(_q)
+		if info.is_empty():
+			return
+		var n: Vector3 = (info["normal"] as Vector3).normalized()
+		var pt: Vector3 = info["point"]
+		var out: float = (camera.global_position - pt).dot(n)
+		var push: float = Config.HEAD_RADIUS - out + 0.002
+		if push <= 0.0:
+			return
+		global_position += n * push
+		if n.y < -0.5 and vel.y > 0.0:
+			vel.y = 0.0     # bumped a ceiling
+
+
+## Height of the first surface under point p (a thin body column straight down).
+func _ground_below(p: Vector3) -> float:
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	_ray.from = p
+	_ray.to = p + Vector3.DOWN * 80.0
+	_ray.collision_mask = 1
+	var hit: Dictionary = space.intersect_ray(_ray)
+	if hit.is_empty():
+		return -50.0
+	return (hit["position"] as Vector3).y
+
+
+## Rig height that keeps the virtual feet on the ground under the head.
 func _floor_y() -> float:
-	return _base_floor() + _support
+	return ground_h + _base_floor()
 
 
 func _base_floor() -> float:
 	return _offset() if xr_active else 0.0
 
 
-## Barrels, crates, walls and rocks are solid on top: if your feet are at (or just under) the top
-## of one and your head is over it, you stand on it instead of sinking into it.
-func _update_support() -> void:
-	if obstacles == null:
-		_support = 0.0
-		return
-	var feet: float = global_position.y - _base_floor()
-	var c: Vector3 = camera.global_position
-	var top: float = obstacles.surface_at(Vector2(c.x, c.z), feet + 0.3, 0.05)
-	_support = maxf(top, 0.0)
-
-
 ## Vertical offset that keeps your VIRTUAL head height fixed above the ground whatever your real
-## head does: stand on a chair, go on tiptoes or crouch and the player model does not move. The
-## only things that move you are your hands pushing off the ground, walls and objects.
+## head does. The only things that move you are your hands pushing off the world.
 func _offset() -> float:
 	return _stand_h - _drop - camera.position.y
 
 
-## Call once per frame in VR before the locomotion step.
 func apply_height_lock() -> void:
 	var off: float = _offset()
 	global_position.y += off - _last_offset
 	_last_offset = off
 
 
-## Auto height calibration. For the first few seconds after a (re)spawn it learns how tall you
-## stand (your highest head height), then it FREEZES, so standing on a chair afterwards can't
-## change anything. The ground is placed at a fixed fraction of that height.
+## Auto height calibration: learns your standing height for a few seconds after a spawn, then freezes.
 func calibrate(head_y: float, delta: float) -> void:
 	if _calib_t < Config.CALIB_SECONDS:
 		_calib_t += delta
@@ -354,81 +306,38 @@ func calibrate(head_y: float, delta: float) -> void:
 	_drop = move_toward(_drop, target, delta * 0.25)
 
 
-func _fly(delta: float) -> void:
-	vel.y -= Config.GRAVITY * delta
-	var drag: float = maxf(0.0, 1.0 - Config.AIR_DRAG * delta)
-	vel.x *= drag
-	vel.z *= drag
-	global_position += vel * delta
-	if global_position.y <= _floor_y():
-		global_position.y = _floor_y()
-		if vel.y < 0.0:
-			vel.y = 0.0
-		var flat := Vector2(vel.x, vel.z).move_toward(Vector2.ZERO, Config.GROUND_FRICTION * delta)
-		vel.x = flat.x
-		vel.z = flat.y
-
-
 func _desktop_move(delta: float) -> void:
 	var stick: Vector2 = sim_input
-	var want_sprint: bool = sim_sprint
-	var turn_x: float = 0.0
 	if DisplayServer.get_name() != "headless":
-		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
-			stick.y += 1.0
-		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
-			stick.y -= 1.0
-		if Input.is_key_pressed(KEY_D):
-			stick.x += 1.0
-		if Input.is_key_pressed(KEY_A):
-			stick.x -= 1.0
-		if Input.is_key_pressed(KEY_LEFT):
-			turn_x = -1.0
-		if Input.is_key_pressed(KEY_RIGHT):
-			turn_x = 1.0
-		want_sprint = want_sprint or Input.is_key_pressed(KEY_SHIFT)
-		stick = stick.limit_length(1.0)
-		if fly_mode:
-			_fly_move(delta, stick)
-			return
-	if stick.length() < Config.DEADZONE:
-		stick = Vector2.ZERO
-	_snap_turn(turn_x)
-
-	sprinting = false
-	var speed: float = Config.WALK_SPEED
-	if _exhausted and stamina >= Config.STAMINA_RESUME:
-		_exhausted = false
-	if want_sprint and stick != Vector2.ZERO and not _exhausted and stamina > 0.0:
-		sprinting = true
-		speed = Config.SPRINT_SPEED
-		stamina = maxf(0.0, stamina - delta)
-		if stamina <= 0.0:
-			_exhausted = true
-	else:
-		stamina = minf(Config.STAMINA_MAX, stamina + delta * Config.STAMINA_REGEN)
-
+		if Input.is_key_pressed(KEY_W): stick.y += 1.0
+		if Input.is_key_pressed(KEY_S): stick.y -= 1.0
+		if Input.is_key_pressed(KEY_D): stick.x += 1.0
+		if Input.is_key_pressed(KEY_A): stick.x -= 1.0
+	stick = stick.limit_length(1.0)
+	var before := Vector2(global_position.x, global_position.z)
 	if stick != Vector2.ZERO:
 		var fwd: Vector3 = -camera.global_transform.basis.z
 		fwd.y = 0.0
-		if fwd.length() < 0.01:
-			fwd = Vector3(0.0, 0.0, -1.0)
-		fwd = fwd.normalized()
+		fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
 		var right: Vector3 = fwd.cross(Vector3.UP).normalized()
-		global_position += (fwd * stick.y + right * stick.x) * speed * delta
-		_constrain()
+		global_position += (fwd * stick.y + right * stick.x) * Config.DESKTOP_SPEED * delta
+	_fall(delta)
+	_tracked_world = [global_transform * left_hand.position, global_transform * right_hand.position]
+	_settle(before)
 
 
-func _constrain() -> void:
-	var c: Vector3 = camera.global_position
-	var p := Vector2(c.x, c.z)
-	var fixed: Vector2 = p
-	if obstacles != null:
-		if not noclip:
-			fixed = obstacles.resolve(fixed, Config.PLAYER_RADIUS, c.y)
-		# The torso has no hitbox: only the head (here) and the hands collide.
-	var off: Vector2 = fixed - bound_center
-	if off.length() > bound_radius:
-		fixed = bound_center + off.normalized() * bound_radius
-	if not fixed.is_equal_approx(p):
-		global_position += Vector3(fixed.x - p.x, 0.0, fixed.y - p.y)
+func _update_arms() -> void:
+	if not xr_active:
+		for i in 2:
+			fists[i].transform = (left_hand if i == 0 else right_hand).transform
+	if arms == null:
+		return
+	var fwd: Vector3 = -camera.transform.basis.z
+	if Vector2(fwd.x, fwd.z).length() > 0.25:
+		_yaw = atan2(-fwd.x, -fwd.z)
+	for i in 2:
+		var target: float = 0.0
+		if xr_active:
+			target = clampf(((left_hand if i == 0 else right_hand) as XRController3D).get_float("grip"), 0.0, 1.0)
+		_curl[i] = move_toward(_curl[i], target, 0.2)
+	arms.update(self, _yaw, _curl)

@@ -86,37 +86,17 @@ jobs:
           "$GODOT" --headless --path . --import || true
           "$GODOT" --headless --path . --import
 
-      - name: Run the game-rules self-test (safe zone, chase, catch, escape)
+      - name: Run the world collision test (intro hole, walls, roofs, curbs, bridge, creek)
         run: |
           set -o pipefail
-          for seed in 1 2 3; do
-            "$GODOT" --headless --path . --fixed-fps 60 -- --autotest --seed=$seed | tee test.log
-            grep -q "AUTOTEST PASS" test.log
-          done
-
-      - name: Run the lobby flow test (lobby, countdown, level, back)
-        run: |
-          set -o pipefail
-          "$GODOT" --headless --path . --fixed-fps 60 -- --lobbytest | tee ltest.log
-          grep -q "LOBBYTEST PASS" ltest.log
+          "$GODOT" --headless --path . --fixed-fps 60 -- --worldtest | tee wtest.log
+          grep -q "WORLDTEST PASS" wtest.log
 
       - name: Run the gorilla-movement physics test
         run: |
           set -o pipefail
           "$GODOT" --headless --path . --fixed-fps 72 -- --gorillatest | tee gtest.log
           grep -q "GORILLATEST PASS" gtest.log
-
-      - name: Run the generators / vent / level 2 test
-        run: |
-          set -o pipefail
-          "$GODOT" --headless --path . --fixed-fps 60 -- --objtest | tee otest.log
-          grep -q "OBJTEST PASS" otest.log
-
-      - name: Run the sign text test
-        run: |
-          set -o pipefail
-          "$GODOT" --headless --path . --fixed-fps 60 -- --signtest | tee stest.log
-          grep -q "SIGNTEST PASS" stest.log
 
       - name: Export the APK
         run: |

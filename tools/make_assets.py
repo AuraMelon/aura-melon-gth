@@ -1,0 +1,258 @@
+"""Generates every texture (textures/*.png) and sound (audio/*.wav) used by the game.
+Run from the repo root: python3 tools/make_assets.py"""
+import numpy as np, os, wave
+from PIL import Image, ImageDraw, ImageFilter
+rng = np.random.default_rng(42)
+os.makedirs("textures", exist_ok=True); os.makedirs("audio", exist_ok=True)
+N = 512
+
+def tnoise(n, scale, octaves=4, seed=0):
+    """Tileable fractal noise in [0,1] (FFT filtered white noise, wraps at the edges)."""
+    r = np.random.default_rng(seed)
+    out = np.zeros((n, n))
+    amp = 1.0; tot = 0
+    for o in range(octaves):
+        w = r.standard_normal((n, n))
+        f = np.fft.fft2(w)
+        fy = np.fft.fftfreq(n)[:, None]; fx = np.fft.fftfreq(n)[None, :]
+        k = np.sqrt(fx ** 2 + fy ** 2)
+        s = scale * (2 ** o)
+        filt = np.exp(-(k * n / s) ** 2)
+        v = np.real(np.fft.ifft2(f * filt))
+        v = (v - v.mean()) / (v.std() + 1e-9)
+        out += v * amp; tot += amp; amp *= 0.5
+    out /= tot
+    return np.clip(out * 0.22 + 0.5, 0, 1)
+
+def save(a, name):
+    a = np.clip(a, 0, 1)
+    mode = "RGBA" if a.shape[2] == 4 else "RGB"
+    Image.fromarray((a * 255).astype(np.uint8), mode).save("textures/" + name)
+
+def col(n, c):  # n: (N,N) -> (N,N,3) scaled colour
+    return n[..., None] * np.array(c)[None, None]
+
+# ---- grass: lush lawn, blade speckle, slight warm patches
+n1 = tnoise(N, 6, 5, 1); n2 = tnoise(N, 40, 3, 2); n3 = tnoise(N, 2, 2, 3)
+blade = rng.random((N, N)); blade = np.array(Image.fromarray((blade * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.6))) / 255.0
+base = np.array([0.22, 0.46, 0.12])
+g = base[None, None] * (0.75 + 0.5 * n1[..., None]) * (0.85 + 0.3 * blade[..., None])
+g += (n3[..., None] - 0.5) * np.array([0.10, 0.06, -0.02])[None, None]
+g *= (0.9 + 0.2 * n2[..., None])
+save(g, "grass.png")
+
+# ---- dirt / path
+d = col(0.6 + 0.4 * tnoise(N, 10, 5, 5), [0.45, 0.36, 0.25]) * (0.9 + 0.2 * rng.random((N, N, 1)))
+save(d, "dirt.png")
+
+# ---- asphalt with cracks
+a = 0.16 + 0.07 * tnoise(N, 30, 4, 7) + 0.05 * rng.random((N, N))
+img = Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8), "L")
+dr = ImageDraw.Draw(img)
+for c in range(7):
+    x, y = rng.uniform(0, N, 2); ang = rng.uniform(0, 6.28)
+    for s in range(rng.integers(30, 90)):
+        ang += rng.normal(0, 0.45)
+        nx, ny = x + np.cos(ang) * 4, y + np.sin(ang) * 4
+        if abs((x % N) - (nx % N)) < 20 and abs((y % N) - (ny % N)) < 20:
+            dr.line([(x % N, y % N), (nx % N, ny % N)], fill=12, width=int(rng.integers(1, 3)))
+        if rng.random() < 0.05:  # branch
+            bx, by, ba = nx, ny, ang + rng.choice([-1, 1]) * 0.9
+            for t in range(rng.integers(4, 14)):
+                ba += rng.normal(0, 0.4); ex, ey = bx + np.cos(ba) * 3.5, by + np.sin(ba) * 3.5
+                if abs((bx % N) - (ex % N)) < 20 and abs((by % N) - (ey % N)) < 20:
+                    dr.line([(bx % N, by % N), (ex % N, ey % N)], fill=18, width=1)
+                bx, by = ex, ey
+        x, y = nx, ny
+a = np.array(img) / 255.0
+save(np.stack([a * 0.98, a, a * 1.04], -1), "asphalt.png")
+
+# ---- concrete sidewalk slab (one slab per tile, joints at the border)
+c = 0.62 + 0.08 * tnoise(N, 12, 4, 9) + 0.04 * rng.random((N, N))
+c[:5, :] *= 0.55; c[:, :5] *= 0.55; c[5:8, :] *= 0.85; c[:, 5:8] *= 0.85
+save(np.stack([c, c * 0.98, c * 0.94], -1), "concrete.png")
+
+# ---- siding (white, tinted by the material): 8 lap boards
+y = np.arange(N)[:, None] / N * 8.0
+fr = y - np.floor(y)
+s = 0.80 + 0.17 * fr  # lighter toward the bottom edge of each board
+s = np.where(fr > 0.94, 0.45, s)
+s = s * (0.95 + 0.05 * tnoise(N, 60, 2, 11)[:, :1].T) * np.ones((1, N))
+s = s * (0.97 + 0.03 * tnoise(N, 20, 3, 12))
+save(np.stack([s, s, s], -1), "siding.png")
+
+# ---- shingles: staggered tabs
+sh = np.zeros((N, N))
+rows = 10; rh = N // rows; tw = N // 8
+for r in range(rows):
+    off = (tw // 2) * (r % 2)
+    for k in range(9):
+        v = 0.30 + 0.12 * rng.random()
+        x0 = k * tw + off
+        for xx in range(x0, x0 + tw - 3):
+            sh[r * rh:(r + 1) * rh - 3, xx % N] = v
+    sh[(r + 1) * rh - 3:(r + 1) * rh, :] = 0.12
+yy = (np.arange(N) % rh)[:, None] / rh
+sh = sh * (0.75 + 0.35 * yy) * (0.85 + 0.3 * rng.random((N, N)))
+save(np.stack([sh * 1.0, sh * 0.92, sh * 0.86], -1), "shingles.png")
+
+# ---- brick
+br = np.zeros((N, N, 3)); bh = N // 16; bw = N // 4
+for r in range(16):
+    off = (bw // 2) * (r % 2)
+    for k in range(5):
+        cc = np.array([0.55, 0.20, 0.13]) * (0.8 + 0.4 * rng.random())
+        x0 = k * bw + off
+        for xx in range(x0 + 2, x0 + bw - 2):
+            br[r * bh + 2:(r + 1) * bh - 2, xx % N] = cc
+mort = np.all(br == 0, axis=2)
+br[mort] = [0.62, 0.60, 0.55]
+br *= (0.85 + 0.3 * tnoise(N, 40, 3, 13))[..., None]
+save(br, "brick.png")
+
+# ---- wood planks (fence / deck), vertical boards
+x = np.arange(N)[None, :] / N * 5.0
+fx = x - np.floor(x)
+grain = tnoise(N, 60, 3, 14)
+grain = np.array(Image.fromarray((grain * 255).astype(np.uint8)).resize((N, N // 16)).resize((N, N), Image.BICUBIC)) / 255.0
+w = (0.55 + 0.35 * grain) * np.where((fx < 0.03) | (fx > 0.97), 0.45, 1.0)
+per = np.floor(x) * np.ones((N, 1)); w *= 0.85 + 0.15 * np.sin(per * 7.3) ** 2
+save(col(w, [0.56, 0.38, 0.22]), "wood.png")
+
+# ---- bark
+bk = tnoise(N, 70, 3, 15)
+bk = np.array(Image.fromarray((bk * 255).astype(np.uint8)).resize((N, N // 12)).resize((N, N), Image.BICUBIC)) / 255.0
+bk = 0.35 + 0.65 * bk
+save(col(bk, [0.30, 0.22, 0.15]), "bark.png")
+
+# ---- leaves: dense tileable clusters of leaf shapes with alpha holes
+L = Image.new("RGBA", (N, N), (0, 0, 0, 0))
+dl = ImageDraw.Draw(L)
+for i in range(2600):
+    x, y = rng.uniform(0, N, 2); r = rng.uniform(7, 15); ang = rng.uniform(0, 6.28)
+    g0 = rng.uniform(0.6, 1.15)
+    cc = (int(70 * g0), int(125 * g0), int(28 * g0), 255)
+    pts = []
+    for t in np.linspace(0, 6.28, 14):
+        rr = r * (0.42 if (t % 3.14) < 1.57 else 0.42) * np.abs(np.sin(t)) ** 0.9
+        px = np.cos(t) * r; py = np.sin(t) * r * 0.45
+        pts.append((x + px * np.cos(ang) - py * np.sin(ang), y + px * np.sin(ang) + py * np.cos(ang)))
+    for ox in (-N, 0, N):
+        for oy in (-N, 0, N):
+            dl.polygon([(p[0] + ox, p[1] + oy) for p in pts], fill=cc)
+la = np.array(L).astype(np.float32) / 255.0
+shade = tnoise(N, 8, 3, 16)
+la[..., :3] *= (0.75 + 0.5 * shade)[..., None]
+save(la, "leaves.png")
+
+# ---- snow
+sn = 0.82 + 0.12 * tnoise(N, 10, 5, 17) + 0.04 * rng.random((N, N))
+save(np.stack([sn * 0.86, sn * 0.9, sn * 1.0], -1), "snow.png")
+
+# ---- tire rubber / metal are flat colours; gold glow gradient for the portal
+yy, xx = np.mgrid[0:256, 0:256] / 255.0
+glow = np.exp(-((xx - .5) ** 2 + (yy - .5) ** 2) * 9)
+save(np.stack([glow, glow * 0.8, glow * 0.3, glow], -1)[:, :, :4], "glow.png")
+
+# ---- fur: dense short strands in every direction (mapped triplanar on the arms)
+F = Image.new("L", (N, N), 0)
+df = ImageDraw.Draw(F)
+base = tnoise(N, 16, 3, 21)
+for i in range(16000):
+    x, y = rng.uniform(0, N, 2); ang = rng.normal(1.57, 0.5); ln = rng.uniform(5, 13)
+    v = int(rng.uniform(110, 255))
+    ex, ey = x + np.cos(ang) * ln, y + np.sin(ang) * ln
+    for ox in (-N, 0, N):
+        for oy in (-N, 0, N):
+            df.line([(x + ox, y + oy), (ex + ox, ey + oy)], fill=v, width=1)
+fu = np.array(F.filter(ImageFilter.GaussianBlur(0.5))) / 255.0
+fu = 0.55 + 0.45 * fu * (0.8 + 0.4 * base)
+save(np.stack([fu, fu, fu], -1), "fur.png")
+
+# =========================================================== audio
+SR = 22050
+def wav(name, x):
+    x = np.clip(x, -1, 1)
+    with wave.open("audio/" + name, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
+        w.writeframes((x * 32767).astype(np.int16).tobytes())
+
+def lowpass(x, a):
+    y = np.zeros_like(x); acc = 0.0
+    for i in range(len(x)):
+        acc += (x[i] - acc) * a; y[i] = acc
+    return y
+
+def lp_fast(x, a):  # vectorised one-pole via scipy if present
+    try:
+        from scipy.signal import lfilter
+        return lfilter([a], [1, a - 1], x)
+    except Exception:
+        return lowpass(x, a)
+
+def loopify(x, fade):
+    n = int(fade * SR); y = x[:-n].copy()
+    y[:n] = y[:n] * np.linspace(0, 1, n) + x[-n:] * np.linspace(1, 0, n)
+    return y
+
+# Birds + soft breeze (30 s loop)
+T = 32.0; n = int(T * SR); t = np.arange(n) / SR
+breeze = lp_fast(rng.standard_normal(n), 0.02) * 0.9
+breeze *= 0.55 + 0.45 * np.sin(t * 0.37) * np.sin(t * 0.11 + 1)
+x = breeze * 0.5
+for b in range(70):
+    t0 = rng.uniform(0, T - 1.5); kind = rng.integers(0, 3)
+    f0 = rng.uniform(2600, 4600); notes = rng.integers(2, 7); amp = rng.uniform(0.08, 0.22)
+    for k in range(notes):
+        dur = rng.uniform(0.05, 0.14); s0 = int((t0 + k * dur * 1.3) * SR); m = int(dur * SR)
+        if s0 + m >= n: break
+        tt = np.arange(m) / SR
+        if kind == 0: f = f0 + 900 * np.sin(np.pi * tt / dur)
+        elif kind == 1: f = f0 * (1.3 - 0.5 * tt / dur)
+        else: f = f0 * (0.8 + 0.4 * tt / dur) + 200 * np.sin(tt * 90)
+        ph = 2 * np.pi * np.cumsum(f) / SR
+        env = np.sin(np.pi * tt / dur) ** 2
+        x[s0:s0 + m] += np.sin(ph) * env * amp
+wav("ambience.wav", loopify(x * 0.8, 1.5))
+
+# Sprinkler: hiss with a rhythmic tick
+n = int(8.0 * SR); t = np.arange(n) / SR
+hiss = rng.standard_normal(n); hiss = hiss - lp_fast(hiss, 0.25)
+tick = np.zeros(n)
+for k in range(int(8.0 / 0.11)):
+    s0 = int(k * 0.11 * SR); m = 250
+    tick[s0:s0 + m] += rng.standard_normal(m) * np.exp(-np.arange(m) / 40.0) * 0.5
+x = hiss * 0.25 * (0.8 + 0.2 * np.sin(t * 2 * np.pi * 0.5)) + tick * 0.4
+wav("sprinkler.wav", loopify(x, 0.5))
+
+# Creek
+n = int(10.0 * SR); t = np.arange(n) / SR
+w = rng.standard_normal(n); w = lp_fast(w, 0.3) - lp_fast(w, 0.02)
+bub = np.zeros(n)
+for k in range(260):
+    s0 = rng.integers(0, n - 2000); m = rng.integers(300, 1500); f = rng.uniform(300, 1100)
+    tt = np.arange(m) / SR
+    bub[s0:s0 + m] += np.sin(2 * np.pi * (f + 1500 * tt) * tt) * np.exp(-tt * 30) * rng.uniform(0.05, 0.2)
+wav("creek.wav", loopify(w * 0.5 + bub, 0.6))
+
+# Hand tap: soft thud
+m = int(0.18 * SR); tt = np.arange(m) / SR
+x = np.sin(2 * np.pi * (120 - 200 * tt) * tt) * np.exp(-tt * 35) + rng.standard_normal(m) * np.exp(-tt * 120) * 0.25
+wav("tap.wav", x * 0.9)
+
+# Portal: warm hum loop and a bright whoosh
+n = int(6.0 * SR); t = np.arange(n) / SR
+x = (np.sin(2 * np.pi * 110 * t) * 0.3 + np.sin(2 * np.pi * 165 * t) * 0.2 + np.sin(2 * np.pi * 220.5 * t) * 0.15) * (0.7 + 0.3 * np.sin(t * 2 * np.pi * 0.5))
+x += (lp_fast(rng.standard_normal(n), 0.05)) * 0.3
+wav("portal_hum.wav", loopify(x * 0.7, 0.5))
+m = int(2.5 * SR); tt = np.arange(m) / SR
+nz = rng.standard_normal(m)
+sweep = lp_fast(nz, 0.02) * 0 + np.zeros(m)
+acc = 0.0; out = np.zeros(m)
+for i in range(m):
+    a = 0.02 + 0.5 * (i / m) ** 2
+    acc += (nz[i] - acc) * a; out[i] = acc
+env = np.sin(np.pi * np.minimum(tt / 2.5, 1)) ** 1.5
+chime = sum(np.sin(2 * np.pi * f * tt) * np.exp(-(tt - 1.6).clip(0) * 2) * (tt > 1.6) * 0.15 for f in (523.25, 659.25, 783.99, 1046.5))
+wav("whoosh.wav", out * env * 1.2 + chime)
+print("assets ok")

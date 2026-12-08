@@ -17,8 +17,8 @@ extends RefCounted
 ##    follower with nothing in between is un-stuck.
 ##
 ## Differences from the Unity version:
-##  * Unity's physics engine is replaced by a small swept test against the ground plane and the
-##    vertical cylinders in ObstacleGrid.
+##  * Unity's Physics.SphereCast is replaced by Godot's PhysicsDirectSpaceState3D.cast_motion with a
+##    sphere shape against every StaticBody3D in the world (collision layer 1).
 ##  * No singleton: every player owns its own instance and state, so several players (for example
 ##    remote players in a networked game) can each run a copy. `snapshot()` / `apply_snapshot()`
 ##    expose the state that needs replicating and `step()` takes plain data as input.
@@ -36,8 +36,12 @@ var max_jump_speed: float = Config.MAX_JUMP_SPEED
 var hand_radius: float = Config.HAND_RADIUS     # radius of the sphere cast (minimumRaycastDistance)
 var default_slide_factor: float = 0.03
 var default_precision: float = 0.995
-var ground_y: float = 0.0                # world height of the ground plane
-var obstacles = null                     # ObstacleGrid (vertical cylinders)
+var space: PhysicsDirectSpaceState3D = null    # set by the owner every frame
+var collision_mask: int = 1
+var exclude: Array[RID] = []
+
+var _shapes: Dictionary = {}       # radius (mm) -> SphereShape3D, never resized after creation
+var _q := PhysicsShapeQueryParameters3D.new()
 
 # State.
 var follower: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]    # hands as they appear (stuck to surfaces)
@@ -194,37 +198,55 @@ func _iterative_cast(start: Vector3, r: float, motion: Vector3, single_hand: boo
 	return {"hit": false, "pos": Vector3.ZERO}
 
 
-## Sphere sweep against ground + cylinders. A hit returns the sphere centre when touching
-## (pushed back to exactly one radius from the surface) and the surface normal.
+## Sphere sweep against the physics world. A hit returns the sphere centre where it touches the
+## surface and the surface normal (like Physics.SphereCast in the original).
 func _collisions_cast(start: Vector3, r: float, motion: Vector3, precision: float) -> Dictionary:
-	var best_t: float = 2.0
-	var normal: Vector3 = Vector3.UP
-	# ground plane, and the tops of barrels, walls and rocks the hand is above
-	var y0: float = start.y - r
-	var g0: float = ground_y
-	var g1: float = ground_y
-	if obstacles != null:
-		g0 = maxf(g0, obstacles.surface_at(Vector2(start.x, start.z), y0 + 0.03))
-		g1 = maxf(g1, obstacles.surface_at(Vector2(start.x + motion.x, start.z + motion.z), y0 + 0.03))
-	var end_y: float = start.y + motion.y - r
-	if end_y < g1:
-		if y0 <= g0:
-			best_t = 0.0
-		elif (g1 - g0) - motion.y > 0.00001:
-			best_t = clampf((y0 - g0) / ((g1 - g0) - motion.y), 0.0, 1.0)
-		normal = Vector3.UP
-	if obstacles != null:
-		var s: Dictionary = obstacles.sweep_sphere(start, r, motion)
-		if not s.is_empty() and s["t"] < best_t:
-			best_t = s["t"]
-			normal = s["normal"]
-	if best_t > 1.5:
+	if space == null:
 		return {"hit": false, "pos": Vector3.ZERO, "normal": Vector3.UP}
-	var pos: Vector3 = start + motion * best_t
-	if normal == Vector3.UP:
-		pos.y = maxf(pos.y, g1 + r if best_t > 0.0 else g0 + r)
+	_q.shape = _sphere(r)
+	_q.collision_mask = collision_mask
+	_q.exclude = exclude
+	_q.margin = 0.002
+	_q.transform = Transform3D(Basis(), start)
+	_q.motion = motion
+	var res: PackedFloat32Array = space.cast_motion(_q)
+	var pos: Vector3
+	if res.size() < 2 or (res[0] >= 1.0 and res[1] >= 1.0):
+		# Godot's cast ignores shapes the sphere already overlaps at the start, so also check the
+		# end point: a hand resting on (or pushed into) a surface is still touching it.
+		_q.shape = _sphere(r + 0.001)
+		_q.transform = Transform3D(Basis(), start + motion)
+		_q.motion = Vector3.ZERO
+		if space.get_rest_info(_q).is_empty():
+			return {"hit": false, "pos": Vector3.ZERO, "normal": Vector3.UP}
+		pos = start + motion
+	else:
+		pos = start + motion * res[0]
+	# Surface normal where it touches: probe with a slightly larger sphere at the stop point.
+	_q.shape = _sphere(r * 1.06 + 0.004)
+	_q.transform = Transform3D(Basis(), pos)
+	_q.motion = Vector3.ZERO
+	var info: Dictionary = space.get_rest_info(_q)
+	var normal: Vector3 = Vector3.UP
+	if not info.is_empty():
+		normal = (info["normal"] as Vector3).normalized()
+		# Make sure we really sit one radius out of the surface (cast_motion's safe point keeps a gap,
+		# a start inside geometry gives 0).
+		var pt: Vector3 = info["point"]
+		var out: float = (pos - pt).dot(normal)
+		if out < r:
+			pos += normal * (r - out)
 	pos += normal * 0.0005
 	return {"hit": true, "pos": pos, "normal": normal}
+
+
+func _sphere(r: float) -> SphereShape3D:
+	var key: int = int(round(r * 10000.0))
+	if not _shapes.has(key):
+		var sh := SphereShape3D.new()
+		sh.radius = float(key) / 10000.0
+		_shapes[key] = sh
+	return _shapes[key]
 
 
 func _blocked(from: Vector3, r: float, motion: Vector3) -> bool:

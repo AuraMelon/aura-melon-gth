@@ -1,144 +1,83 @@
 extends Node3D
-## Monster Escape VR - game controller.
-## Flow:  LOBBY -> (punch START) -> COUNTDOWN -> PLAYING -> (punch LEAVE LEVEL) -> LOBBY
-## Rules inside the level:
-##   Level 1 (forest): switch on the 3 generators -> the vent opens -> drop in.
-##   Level 2 (halls): cross the dark hall to the EXIT door.
-##   - inside the safe zone you can't be caught
-##   - the monster only hunts you once you come inside its radius
-##   - if it catches you, you wake up back at the start of the level
+## Modded by Aura Melon - a golden-hour neighbourhood you explore with gorilla-style arm movement.
+## You arrive on a snowy island at dusk; drop into the glowing hole and you wake up in a sunny
+## backyard. From there the whole street is yours: lawns, fences, roofs, chimneys, trees,
+## a tire swing, a sprinkler, a creek and a footbridge.
 
 const Config = preload("res://scripts/config.gd")
-const UiFont = preload("res://scripts/ui_font.gd")
-const WorldBuilder = preload("res://scripts/world_builder.gd")
-const LobbyBuilder = preload("res://scripts/lobby_builder.gd")
-const Weather = preload("res://scripts/weather.gd")
-const Level2Builder = preload("res://scripts/level2_builder.gd")
 const PlayerRig = preload("res://scripts/player_rig.gd")
-const Mirror = preload("res://scripts/mirror.gd")
-const OwnerMod = preload("res://scripts/owner_mod.gd")
-const Monster = preload("res://scripts/monster.gd")
-const AudioGen = preload("res://scripts/audio_gen.gd")
+const Neighbourhood = preload("res://scripts/world/neighbourhood.gd")
+const Intro = preload("res://scripts/world/intro.gd")
+const Props = preload("res://scripts/world/props.gd")
 
-enum Phase { LOBBY, COUNTDOWN, TRANSITION, PLAYING }
+enum Place { INTRO, FALLING, TOWN }
 
 var xr_active: bool = false
-var xr_interface: XRInterface = null
-
-var phase: int = Phase.LOBBY
-var level_root: Node3D
-var world = null
-var lobby = null
-var mirror = null
-var owner_mod = null
-var level2 = null
-var weather = null
-var level_num: int = 1
 var player = null
-var monster = null
+var town = null
+var intro = null
+var place: int = Place.INTRO
 
-var caught_count: int = 0       # this session
-var escapes: int = 0            # this session
-var best_distance: float = 0.0
-var is_caught: bool = false
-var player_safe: bool = true
-var stats: Dictionary = {"runs": 0, "escapes": 0, "caught": 0}
-
-var countdown_left: float = 0.0
-var _door_opened: bool = false
-var _last_tick: int = -1
-var _press_cooldown: float = 0.0
-
+var world_env: WorldEnvironment
+var env_day: Environment
+var env_dusk: Environment
+var sun: DirectionalLight3D
+var moon: DirectionalLight3D
 var _fade_quad: MeshInstance3D
 var _fade_mat: StandardMaterial3D
-var _wind: AudioStreamPlayer
-var _heartbeat: AudioStreamPlayer
-var _scare: AudioStreamPlayer
-var _catch: AudioStreamPlayer
-var _last_scare_ms: int = -100000
+var _ambience: AudioStreamPlayer
+var _whoosh: AudioStreamPlayer
+var _taps: Array[AudioStreamPlayer3D] = []
+var _tap_i: int = 0
+var _motes: CPUParticles3D
 
 
 func _ready() -> void:
 	var t0: int = Time.get_ticks_msec()
 	xr_active = _init_xr()
-	_load_stats()
-
-	level_root = Node3D.new()
-	level_root.name = "Level"
-	add_child(level_root)
-	world = WorldBuilder.new()
-	world.build(level_root)
-
-	lobby = LobbyBuilder.new()
-	lobby.build(self)
-	# A mirror beside the spawn, angled to face it.
-	mirror = Mirror.new()
-	mirror.build(lobby.root, Vector3(-2.3, 0.0, 5.6), atan2(2.3, 2.9))
-	for post: Vector2 in mirror.post_positions():
-		lobby.obstacles.add(post, 0.45, 5.0)
-	level2 = Level2Builder.new()
-	level2.build(self)
-	weather = Weather.new()
-	add_child(weather)
+	_build_environment()
+	town = Neighbourhood.new()
+	town.build(self)
+	var props := Props.new()
+	props.name = "Props"
+	add_child(props)
+	props.setup(town.animated, town.geo.mats)
+	intro = Intro.new()
+	intro.build(self, Config.INTRO_CENTER)
 
 	player = PlayerRig.new()
 	player.xr_active = xr_active
 	add_child(player)
-
-	monster = Monster.new()
-	monster.obstacles = world.obstacles
-	add_child(monster)
-	monster.chase_started.connect(_on_chase_started)
-	monster.gave_up.connect(_on_gave_up)
-	monster.caught_player.connect(_on_caught)
-
-	_build_camera_overlays()
+	player.hand_tapped.connect(_on_tap)
+	_build_overlay()
 	_build_audio()
-	owner_mod = OwnerMod.new()
-	owner_mod.main = self
-	add_child(owner_mod)
-
-	enter_lobby()
-	print("Startup built in %d ms" % (Time.get_ticks_msec() - t0))
-
+	_build_motes()
 	var args: PackedStringArray = OS.get_cmdline_user_args()
-	if "--autotest" in args:
-		var test = load("res://scripts/autotest.gd").new()
-		test.main = self
-		add_child(test)
-	if "--ownertest" in args:
-		var otest = load("res://scripts/owner_test.gd").new()
-		otest.main = self
-		add_child(otest)
+	if "--town" in args:
+		go_town(false)
+	else:
+		go_intro()
+	print("Startup built in %d ms" % (Time.get_ticks_msec() - t0))
+	if "--worldtest" in args:
+		var t = load("res://scripts/tests/world_test.gd").new()
+		t.main = self
+		add_child(t)
+	if "--shots" in args:
+		var sh = load("res://scripts/tests/shots.gd").new()
+		sh.main = self
+		add_child(sh)
 	if "--gorillatest" in args:
-		var gtest = load("res://scripts/gorilla_test.gd").new()
-		gtest.main = self
-		add_child(gtest)
-	if "--lobbytest" in args:
-		var ltest = load("res://scripts/lobby_test.gd").new()
-		ltest.main = self
-		add_child(ltest)
-	if "--signtest" in args:
-		var stest = load("res://scripts/sign_test.gd").new()
-		stest.main = self
-		add_child(stest)
-	if "--objtest" in args:
-		var otest = load("res://scripts/objective_test.gd").new()
-		otest.main = self
-		add_child(otest)
-	for a: String in args:
-		if a.begins_with("--shots="):
-			var shots = load("res://scripts/devshots.gd").new()
-			shots.main = self
-			add_child(shots)
+		var g = load("res://scripts/tests/gorilla_test.gd").new()
+		g.main = self
+		add_child(g)
 
 
 func _init_xr() -> bool:
-	xr_interface = XRServer.find_interface("OpenXR")
-	if xr_interface != null:
-		if not xr_interface.is_initialized():
-			xr_interface.initialize()
-		if xr_interface.is_initialized():
+	var xr := XRServer.find_interface("OpenXR")
+	if xr != null:
+		if not xr.is_initialized():
+			xr.initialize()
+		if xr.is_initialized():
 			get_viewport().use_xr = true
 			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 			print("OpenXR initialised")
@@ -147,384 +86,242 @@ func _init_xr() -> bool:
 	return false
 
 
-# ------------------------------------------------------------------- stats
+# ------------------------------------------------------------- environment
 
-func _load_stats() -> void:
-	if FileAccess.file_exists("user://stats.json"):
-		var parsed = JSON.parse_string(FileAccess.get_file_as_string("user://stats.json"))
-		if parsed is Dictionary:
-			for k: String in stats:
-				if parsed.has(k):
-					stats[k] = int(parsed[k])
+func _build_environment() -> void:
+	world_env = WorldEnvironment.new()
+	add_child(world_env)
+	# Golden hour: low warm sun straight down the street, warm haze, bloom.
+	env_day = Environment.new()
+	var sky := Sky.new()
+	var sm := ProceduralSkyMaterial.new()
+	sm.sky_top_color = Color(0.36, 0.52, 0.78)
+	sm.sky_horizon_color = Color(1.0, 0.78, 0.5)
+	sm.sky_curve = 0.12
+	sm.ground_bottom_color = Color(0.35, 0.3, 0.22)
+	sm.ground_horizon_color = Color(1.0, 0.78, 0.5)
+	sm.sun_angle_max = 40.0
+	sm.sun_curve = 0.08
+	sky.sky_material = sm
+	env_day.background_mode = Environment.BG_SKY
+	env_day.sky = sky
+	env_day.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env_day.ambient_light_energy = 0.75
+	env_day.ambient_light_sky_contribution = 0.85
+	env_day.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env_day.tonemap_exposure = 1.05
+	env_day.tonemap_white = 6.0
+	env_day.fog_enabled = true
+	env_day.fog_light_color = Color(1.0, 0.8, 0.52)
+	env_day.fog_light_energy = 1.0
+	env_day.fog_sun_scatter = 0.55
+	env_day.fog_density = 0.0085
+	env_day.fog_sky_affect = 0.25
+	env_day.glow_enabled = true
+	env_day.glow_intensity = 0.7
+	env_day.glow_strength = 1.0
+	env_day.glow_bloom = 0.12
+	env_day.glow_hdr_threshold = 0.9
+	env_day.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	env_day.adjustment_enabled = true
+	env_day.adjustment_saturation = 1.12
+	env_day.adjustment_contrast = 1.05
+	# Dusk on the snowy island.
+	env_dusk = Environment.new()
+	var sky2 := Sky.new()
+	var sm2 := ProceduralSkyMaterial.new()
+	sm2.sky_top_color = Color(0.05, 0.07, 0.18)
+	sm2.sky_horizon_color = Color(0.25, 0.3, 0.55)
+	sm2.ground_bottom_color = Color(0.02, 0.02, 0.05)
+	sm2.ground_horizon_color = Color(0.25, 0.3, 0.55)
+	sm2.sun_angle_max = 5.0
+	sky2.sky_material = sm2
+	env_dusk.background_mode = Environment.BG_SKY
+	env_dusk.sky = sky2
+	env_dusk.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env_dusk.ambient_light_color = Color(0.45, 0.52, 0.8)
+	env_dusk.ambient_light_energy = 0.55
+	env_dusk.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env_dusk.fog_enabled = true
+	env_dusk.fog_light_color = Color(0.12, 0.15, 0.3)
+	env_dusk.fog_density = 0.03
+	env_dusk.glow_enabled = true
+	env_dusk.glow_intensity = 0.9
+	env_dusk.glow_bloom = 0.2
+	env_dusk.glow_hdr_threshold = 0.8
+
+	sun = DirectionalLight3D.new()
+	sun.name = "Sun"
+	sun.light_color = Color(1.0, 0.78, 0.52)
+	sun.light_energy = 2.1
+	sun.rotation = Vector3(deg_to_rad(-13.0), deg_to_rad(-78.0), 0.0)   # low in the west, down the street
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 38.0
+	sun.shadow_blur = 1.5
+	sun.shadow_bias = 0.06
+	sun.light_angular_distance = 1.0
+	add_child(sun)
+	moon = DirectionalLight3D.new()
+	moon.light_color = Color(0.55, 0.65, 1.0)
+	moon.light_energy = 0.35
+	moon.rotation = Vector3(deg_to_rad(-40.0), deg_to_rad(30.0), 0.0)
+	moon.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	add_child(moon)
 
 
-func _save_stats() -> void:
-	var f := FileAccess.open("user://stats.json", FileAccess.WRITE)
-	if f != null:
-		f.store_string(JSON.stringify(stats))
+func _use_day(day: bool) -> void:
+	world_env.environment = env_day if day else env_dusk
+	sun.visible = day
+	moon.visible = not day
+	_motes.emitting = day
 
 
-# --------------------------------------------------------- overlays / audio
+# --------------------------------------------------------------- overlays
 
-func _build_camera_overlays() -> void:
-	var cam: Camera3D = player.camera
-
+func _build_overlay() -> void:
 	var quad := QuadMesh.new()
 	quad.size = Vector2(4.0, 4.0)
 	_fade_mat = StandardMaterial3D.new()
 	_fade_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_fade_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_fade_mat.albedo_color = Color(0.0, 0.0, 0.0, 0.0)
+	_fade_mat.albedo_color = Color(1.0, 0.95, 0.8, 0.0)
 	_fade_mat.no_depth_test = true
 	_fade_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_fade_mat.render_priority = 10
 	_fade_quad = MeshInstance3D.new()
 	_fade_quad.mesh = quad
 	_fade_quad.material_override = _fade_mat
-	_fade_quad.position = Vector3(0.0, 0.0, -0.2)
+	_fade_quad.position = Vector3(0.0, 0.0, -0.15)
 	_fade_quad.visible = false
-	cam.add_child(_fade_quad)
+	_fade_quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	player.camera.add_child(_fade_quad)
+
+
+## Golden pollen drifting in the sunlight around you.
+func _build_motes() -> void:
+	_motes = CPUParticles3D.new()
+	_motes.amount = 70
+	_motes.lifetime = 9.0
+	_motes.preprocess = 9.0
+	_motes.local_coords = false
+	_motes.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_motes.emission_box_extents = Vector3(7, 3, 7)
+	_motes.direction = Vector3(0.3, 0.2, 0.1)
+	_motes.spread = 180.0
+	_motes.initial_velocity_min = 0.05
+	_motes.initial_velocity_max = 0.2
+	_motes.gravity = Vector3(0, -0.01, 0)
+	var q := QuadMesh.new()
+	q.size = Vector2(0.025, 0.025)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.albedo_texture = load("res://textures/glow.png")
+	m.albedo_color = Color(1.0, 0.85, 0.5, 0.9)
+	q.material = m
+	_motes.mesh = q
+	add_child(_motes)
 
 
 func _build_audio() -> void:
-	_wind = AudioStreamPlayer.new()
-	_wind.stream = AudioGen.wind()
-	_wind.volume_db = -14.0
-	add_child(_wind)
-
-	_heartbeat = AudioStreamPlayer.new()
-	_heartbeat.stream = AudioGen.heartbeat()
-	_heartbeat.volume_db = -80.0
-	add_child(_heartbeat)
-	_heartbeat.play()
-
-	_scare = AudioStreamPlayer.new()
-	_scare.stream = AudioGen.scream()
-	_scare.volume_db = 5.0
-	add_child(_scare)
-	_catch = AudioStreamPlayer.new()
-	_catch.stream = AudioGen.catch_sting()
-	_catch.volume_db = 6.0
-	add_child(_catch)
-
-
-func _fade_to(alpha: float, seconds: float) -> Tween:
-	_fade_quad.visible = true
-	var tw: Tween = create_tween()
-	tw.tween_property(_fade_mat, "albedo_color:a", alpha, seconds)
-	return tw
-
-
-# ------------------------------------------------------------- environments
-
-## Puts the right lighting back for where the player is (after the owner's full-bright).
-func restore_environment() -> void:
-	if phase == Phase.PLAYING and level_num == 1:
-		world.apply_level_environment()
-	elif phase == Phase.PLAYING and level_num == 2:
-		_env_level2()
-	else:
-		_env_lobby()
+	_ambience = AudioStreamPlayer.new()
+	_ambience.stream = _loop("res://audio/ambience.wav")
+	_ambience.volume_db = -6.0
+	add_child(_ambience)
+	_whoosh = AudioStreamPlayer.new()
+	_whoosh.stream = load("res://audio/whoosh.wav")
+	_whoosh.volume_db = -2.0
+	add_child(_whoosh)
+	for s: Dictionary in town.sound_spots:
+		var a := AudioStreamPlayer3D.new()
+		a.stream = _loop("res://audio/%s.wav" % s["stream"])
+		a.volume_db = float(s["db"])
+		a.unit_size = 4.0
+		a.max_distance = 30.0
+		a.position = s["pos"]
+		a.autoplay = true
+		add_child(a)
+	var hum := AudioStreamPlayer3D.new()
+	hum.stream = _loop("res://audio/portal_hum.wav")
+	hum.position = Config.INTRO_CENTER
+	hum.unit_size = 3.0
+	hum.max_distance = 30.0
+	hum.volume_db = -4.0
+	hum.autoplay = true
+	add_child(hum)
+	var tap: AudioStream = load("res://audio/tap.wav")
+	for i in 4:
+		var p := AudioStreamPlayer3D.new()
+		p.stream = tap
+		p.unit_size = 2.0
+		p.max_distance = 12.0
+		add_child(p)
+		_taps.append(p)
 
 
-func current_spawn() -> Vector2:
-	if phase == Phase.PLAYING:
-		return Config.SPAWN if level_num == 1 else level2.spawn_world()
-	return lobby.spawn_world()
+func _loop(path: String) -> AudioStream:
+	var s: AudioStreamWAV = load(path) as AudioStreamWAV
+	if s != null:
+		s = s.duplicate() as AudioStreamWAV
+		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		s.loop_begin = 0
+		s.loop_end = s.data.size() / 2
+	return s
 
 
-func _env_lobby() -> void:
-	var e: Environment = world.environment
-	e.background_color = Color(0.02, 0.015, 0.015)
-	e.ambient_light_color = Color(0.34, 0.29, 0.26)
-	e.ambient_light_energy = 0.4
-	e.fog_light_color = Color(0.05, 0.035, 0.03)
-	e.fog_density = 0.03
+func _on_tap(_i: int, strength: float, pos: Vector3) -> void:
+	var p: AudioStreamPlayer3D = _taps[_tap_i]
+	_tap_i = (_tap_i + 1) % _taps.size()
+	p.global_position = pos
+	p.volume_db = linear_to_db(strength) - 2.0
+	p.pitch_scale = randf_range(0.85, 1.15)
+	p.play()
 
 
-func _env_level2() -> void:
-	var e: Environment = world.environment
-	e.background_color = Color(0.015, 0.015, 0.02)
-	e.ambient_light_color = Color(0.5, 0.52, 0.58)
-	e.ambient_light_energy = 0.6
-	e.fog_light_color = Color(0.05, 0.05, 0.06)
-	e.fog_density = 0.016
+# ------------------------------------------------------------------- flow
 
-
-# --------------------------------------------------------------- scene flow
-
-func enter_lobby() -> void:
-	phase = Phase.LOBBY
-	level_num = 1
-	is_caught = false
-	level_root.visible = false
-	level2.set_active(false)
-	weather.set_active(false)
-	monster.visible = false
-	monster.process_mode = Node.PROCESS_MODE_DISABLED
-	lobby.set_active(true)
-	lobby.press_button_visual(false)
-	lobby.set_stats(stats["runs"], stats["escapes"], stats["caught"])
-	_env_lobby()
-	_wind.stop()
-	_heartbeat.volume_db = -80.0
-	player.obstacles = lobby.obstacles
-	player.bound_center = Vector2(Config.LOBBY_CENTER.x, Config.LOBBY_CENTER.z)
-	player.bound_radius = Config.LOBBY_RADIUS
-	player.enabled = true
+func go_intro() -> void:
+	place = Place.INTRO
+	_use_day(false)
+	_ambience.stop()
+	player.bound_center = Vector2(Config.INTRO_CENTER.x, Config.INTRO_CENTER.z)
+	player.bound_radius = 16.0
 	player.reset_motion()
-	player.rotation = Vector3.ZERO
-	player.teleport_to(lobby.spawn_world())
-	_door_opened = false
-	_last_tick = -1
+	player.teleport_to(Vector2(intro.spawn.x, intro.spawn.z), intro.spawn_yaw)
 
 
-func enter_level() -> void:
-	phase = Phase.PLAYING
-	level_num = 1
-	is_caught = false
-	player_safe = true
-	level_root.visible = true
-	level2.set_active(false)
-	weather.set_active(true)
-	world.reset_objectives()
-	monster.configure(Vector2.ZERO, Config.MAP_RADIUS, Config.MONSTER_KEEP_OUT, Vector2(80.0, 150.0), Vector2(50.0, 185.0))
-	monster.obstacles = world.obstacles
-	monster.visible = true
-	monster.process_mode = Node.PROCESS_MODE_INHERIT
-	lobby.set_active(false)
-	world.apply_level_environment()
-	_wind.play()
-	player.obstacles = world.obstacles
+func go_town(fade: bool = true) -> void:
+	place = Place.TOWN
+	_use_day(true)
+	_ambience.play()
 	player.bound_center = Vector2.ZERO
-	player.bound_radius = Config.MAP_RADIUS
-	player.enabled = true
+	player.bound_radius = Config.WORLD_RADIUS
 	player.reset_motion()
-	player.rotation = Vector3.ZERO
-	player.stamina = Config.STAMINA_MAX
-	player.teleport_to(Config.SPAWN)
-	monster.reset()
-	stats["runs"] += 1
-	_save_stats()
+	player.teleport_to(Vector2(town.spawn.x, town.spawn.z), town.spawn_yaw)
+	if fade:
+		_fade_quad.visible = true
+		_fade_mat.albedo_color.a = 1.0
+		var tw: Tween = create_tween()
+		tw.tween_interval(0.3)
+		tw.tween_property(_fade_mat, "albedo_color:a", 0.0, 2.2)
+		tw.tween_callback(func() -> void: _fade_quad.visible = false)
 
 
-func enter_level2() -> void:
-	phase = Phase.PLAYING
-	level_num = 2
-	is_caught = false
-	player_safe = true
-	level_root.visible = false
-	lobby.set_active(false)
-	level2.set_active(true)
-	weather.set_active(false)
-	level2.randomize_exit()
-	_env_level2()
-	_wind.stop()
-	_heartbeat.volume_db = -80.0
-	monster.configure(level2.center2, Config.LEVEL2_RADIUS - 1.0, Config.LEVEL2_KEEP_OUT, Vector2(24.0, 44.0), Vector2(12.0, 52.0))
-	monster.obstacles = level2.obstacles
-	monster.visible = true
-	monster.process_mode = Node.PROCESS_MODE_INHERIT
-	player.obstacles = level2.obstacles
-	player.bound_center = level2.center2
-	player.bound_radius = Config.LEVEL2_RADIUS
-	player.enabled = true
-	player.reset_motion()
-	player.rotation = Vector3.ZERO
-	player.teleport_to(level2.spawn_world())
-	monster.reset()
-
-
-## Used by the developer screenshot tool.
-func dev_show(mode: String) -> void:
-	if mode == "lobby":
-		enter_lobby()
-	elif mode == "level2":
-		enter_level()
-		enter_level2()
-	else:
-		enter_level()
-
-
-func start_countdown() -> void:
-	if phase != Phase.LOBBY:
-		return
-	phase = Phase.COUNTDOWN
-	countdown_left = float(Config.COUNTDOWN_SECONDS)
-	_door_opened = false
-	_last_tick = -1
-	lobby.press_button_visual(true)
-	pass   # no beeps
-
-
-func leave_level() -> void:
-	if phase != Phase.PLAYING:
-		return
-	phase = Phase.TRANSITION
-	player.enabled = false
-	var tw: Tween = _fade_to(1.0, 0.6)
-	tw.tween_callback(enter_lobby)
-	tw.tween_property(_fade_mat, "albedo_color:a", 0.0, 0.8)
-	tw.tween_callback(func() -> void: _fade_quad.visible = false)
-
-
-func _enter_vent() -> void:
-	if phase != Phase.PLAYING:
-		return
-	phase = Phase.TRANSITION
-	player.enabled = false
-	var tw: Tween = _fade_to(1.0, 0.8)
-	tw.tween_callback(enter_level2)
-	tw.tween_property(_fade_mat, "albedo_color:a", 0.0, 1.0)
-	tw.tween_callback(func() -> void: _fade_quad.visible = false)
-
-
-func _finish_level2() -> void:
-	if phase != Phase.PLAYING:
-		return
-	stats["escapes"] += 1
-	_save_stats()
-	leave_level()
-
-
-func _begin_launch() -> void:
-	phase = Phase.TRANSITION
-	player.enabled = false
-	var tw: Tween = _fade_to(1.0, 0.7)
-	tw.tween_callback(enter_level)
-	tw.tween_property(_fade_mat, "albedo_color:a", 0.0, 1.0)
-	tw.tween_callback(func() -> void: _fade_quad.visible = false)
-
-
-## Called every frame with the world positions of both fists.
-func check_buttons(hands: Array) -> void:
-	# Generators: punch the button once to switch it on.
-	if phase == Phase.PLAYING and level_num == 1 and not is_caught:
-		for h: Vector3 in hands:
-			for i in world.generators.size():
-				if h.distance_to(world.generators[i]["button_pos"]) < 0.32:
-					world.switch_on(i)
-	if _press_cooldown > 0.0:
-		return
-	for h: Vector3 in hands:
-		if phase == Phase.LOBBY and h.distance_to(lobby.start_button_pos) < 0.22:
-			_press_cooldown = 1.0
-			start_countdown()
-			return
-		if phase == Phase.PLAYING and not is_caught:
-			var leave_pos: Vector3 = world.exit_button_pos if level_num == 1 else level2.leave_button_pos
-			if h.distance_to(leave_pos) < 0.22:
-				_press_cooldown = 1.0
-				leave_level()
-				return
-
-
-# ------------------------------------------------------------------ game loop
-
-func _process(delta: float) -> void:
-	_press_cooldown = maxf(0.0, _press_cooldown - delta)
-	if phase == Phase.LOBBY or phase == Phase.COUNTDOWN or phase == Phase.PLAYING:
-		check_buttons([player.fist_world(0), player.fist_world(1), player.loco.follower[0], player.loco.follower[1]])
-
-	if phase == Phase.COUNTDOWN:
-		_run_countdown(delta)
-	lobby.update(delta, phase == Phase.COUNTDOWN)
-	mirror.update(player, lobby.root.visible)
-	level2.update(delta)
-	weather.global_position = player.camera.global_position
-
-	var head: Vector2 = player.head_pos2()
-	if phase == Phase.PLAYING:
-		_run_level(delta, head)
-
-
-func _run_countdown(delta: float) -> void:
-	countdown_left -= delta
-	var tick: int = ceili(countdown_left)
-	if tick != _last_tick and tick >= 1:
-		_last_tick = tick
-		UiFont.set_text(lobby.countdown_label, str(tick))
-		pass   # no beeps
-	if not _door_opened and countdown_left <= 2.6:
-		_door_opened = true
-		lobby.open_door(2.4, get_tree())
-	if countdown_left <= 0.0:
-		UiFont.set_text(lobby.countdown_label, "GO")
-		_begin_launch()
-
-
-func _run_level(delta: float, head: Vector2) -> void:
-	var center: Vector2 = Vector2.ZERO if level_num == 1 else level2.center2
-	var safe_r: float = Config.SAFE_RADIUS if level_num == 1 else Config.LEVEL2_SAFE_RADIUS
-	var dist_center: float = head.distance_to(center)
-	player_safe = dist_center < safe_r
-	best_distance = maxf(best_distance, dist_center)
-
-	if not is_caught:
-		if level_num == 1 and world.vent_open and head.distance_to(world.vent_pos) < 1.0 and player.camera.global_position.y < 2.4:
-			_enter_vent()
-			return
-		if level_num == 2 and head.distance_to(level2.exit_pos) < 2.4:
-			_finish_level2()
-			return
-
-	if not is_caught and not owner_mod.freeze_monster:
-		monster.update_ai(delta, head, player_safe)
-
-	_update_heartbeat(head)
-
-
-func _update_heartbeat(head: Vector2) -> void:
-	var hunting: bool = monster.state == Monster.State.CHASE or monster.state == Monster.State.WINDUP
-	if hunting and not is_caught:
-		var d: float = head.distance_to(monster.pos2)
-		var closeness: float = clampf((60.0 - d) / 55.0, 0.0, 1.0)
-		_heartbeat.volume_db = lerpf(-30.0, 0.0, closeness)
-		_heartbeat.pitch_scale = lerpf(0.9, 1.7, closeness)
-	else:
-		_heartbeat.volume_db = move_toward(_heartbeat.volume_db, -80.0, 1.5)
-
-
-# ------------------------------------------------------------------- events
-
-func _on_chase_started() -> void:
-	# A loud shriek the moment it spots you (no text - sound only).
-	var now: int = Time.get_ticks_msec()
-	if now - _last_scare_ms > 4000 and not is_caught:
-		_last_scare_ms = now
-		_scare.play()
-
-
-func _on_gave_up() -> void:
-	escapes += 1
-	stats["escapes"] += 1
-	_save_stats()
-
-
-func _on_caught() -> void:
-	if is_caught or owner_mod.god:
-		return
-	is_caught = true
-	_scare.stop()
-	_catch.play()
-	caught_count += 1
-	stats["caught"] += 1
-	_save_stats()
-	player.enabled = false
-	var tw: Tween = _fade_to(1.0, 0.35)
-	tw.tween_interval(2.2)
-	tw.tween_callback(_respawn)
-	tw.tween_property(_fade_mat, "albedo_color:a", 0.0, 0.8)
-	tw.tween_callback(func() -> void: _fade_quad.visible = false)
-
-
-func _respawn() -> void:
-	if phase != Phase.PLAYING:
-		return
-	player.reset_motion()
-	player.teleport_to(Config.SPAWN if level_num == 1 else level2.spawn_world())
-	player.stamina = Config.STAMINA_MAX
-	monster.reset()
-	player_safe = true
-	player.enabled = true
-	is_caught = false
+func _process(_delta: float) -> void:
+	var head: Vector3 = player.camera.global_position
+	_motes.global_position = head
+	if place == Place.INTRO:
+		# Fell into the glowing hole?
+		if head.y < Config.INTRO_CENTER.y - 1.2:
+			place = Place.FALLING
+			_whoosh.play()
+			_fade_quad.visible = true
+			var tw: Tween = create_tween()
+			tw.tween_property(_fade_mat, "albedo_color:a", 1.0, 0.9)
+			tw.tween_callback(go_town)
+	elif place == Place.TOWN:
+		if head.y < -20.0:
+			go_town()
