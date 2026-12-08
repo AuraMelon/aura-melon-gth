@@ -5,6 +5,7 @@ extends RefCounted
 ## Local frame like houses.gd: front wall at z = 0 facing +Z, body z in [-D, 0], x in [-W/2, W/2].
 
 const Houses = preload("res://scripts/world/houses.gd")
+const Nature = preload("res://scripts/world/nature.gd")
 
 const W := 12.0
 const D := 10.0
@@ -32,6 +33,7 @@ func build(g, origin: Vector3, yaw: float) -> void:
 	geo = g
 	h = Houses.new(g, origin, yaw)
 	h.trim_mat = "trim_black"
+	h.shutter_mat = "trim_black"
 	_shell()
 	_upstairs_floor()
 	_stairs()
@@ -40,6 +42,7 @@ func build(g, origin: Vector3, yaw: float) -> void:
 	_kitchen()
 	_bedrooms()
 	_bathroom()
+	_skirting()
 	door_world = h.L(Vector3(DOOR_X, 0, 0.5))
 	return_spawn = h.L(Vector3(2.2, F2, -3.8))
 	return_yaw = yaw + PI * 0.5
@@ -239,97 +242,232 @@ func _interior_walls() -> void:
 	wall_z("plaster", 0.6, 0.12, -D + T, -6.0, F1, F1 + 1.1)
 
 
+## Rounded box in house-local coordinates.
+func rb(mat: String, c: Vector3, size: Vector3, bevel: float = 0.02, collide: bool = true, yaw_off: float = 0.0) -> void:
+	geo.rbox(mat, h.L(c), size, h.yaw + yaw_off, bevel, collide, true)
+
+
+func lathe(mat: String, c: Vector3, profile: Array, seg: int = 16, collide_r: float = 0.0) -> void:
+	geo.lathe(mat, h.L(c), profile, seg, collide_r)
+
+
+## Four legs under a rectangle (local), from the floor y0 up to y1.
+func legs(mat: String, cx: float, cz: float, sx: float, sz: float, y0: float, y1: float, t: float = 0.05) -> void:
+	for q in [[-1, -1], [1, -1], [-1, 1], [1, 1]]:
+		rb(mat, Vector3(cx + q[0] * (sx * 0.5 - t), (y0 + y1) * 0.5, cz + q[1] * (sz * 0.5 - t)), Vector3(t, y1 - y0, t), 0.012, false)
+
+
+func _skirting() -> void:
+	var hx: float = W * 0.5 - T
+	for fy in [F1, F2]:
+		rb("trim", Vector3(0, fy + 0.06, -T - 0.015), Vector3(W - 2 * T, 0.12, 0.03), 0.008, false)
+		rb("trim", Vector3(0, fy + 0.06, -D + T + 0.015), Vector3(W - 2 * T, 0.12, 0.03), 0.008, false)
+		rb("trim", Vector3(-hx + 0.015, fy + 0.06, -D * 0.5), Vector3(0.03, 0.12, D - 2 * T), 0.008, false)
+		rb("trim", Vector3(hx - 0.015, fy + 0.06, -D * 0.5), Vector3(0.03, 0.12, D - 2 * T), 0.008, false)
+	# ceiling light fittings over the ceiling lights
+	for l: Dictionary in lights:
+		var lp: Vector3 = h.b.inverse() * ((l["pos"] as Vector3) - h.o)
+		var ceil_y: float = -1.0
+		if lp.y > F2 - 0.7 and lp.y < F2:
+			ceil_y = F2 - 0.2
+		elif lp.y > TOP - 0.7:
+			ceil_y = TOP
+		if ceil_y > 0.0:
+			lathe("lampshade", Vector3(lp.x, ceil_y - 0.16, lp.z), [Vector2(0.02, 0.0), Vector2(0.18, 0.02), Vector2(0.2, 0.1), Vector2(0.06, 0.16)], 14)
+
+
 func _living_room() -> void:
-	# rug
-	box("carpet", Vector3(-3.2, F1 + 0.015, -4.4), Vector3(3.4, 0.02, 2.6), false)
-	# TV on a low stand against the left wall, facing the sofa
-	box("furn_wood", Vector3(-5.45, F1 + 0.3, -4.4), Vector3(0.5, 0.6, 1.8))
-	box("metal_black", Vector3(-5.5, F1 + 1.05, -4.4), Vector3(0.08, 0.85, 1.45))
-	var sx: float = -5.45
-	h.lquad("tv_screen", Vector3(sx, F1 + 0.68, -3.73), Vector3(sx, F1 + 0.68, -5.07), Vector3(sx, F1 + 1.42, -5.07), Vector3(sx, F1 + 1.42, -3.73))
+	var y: float = F1
+	rb("carpet", Vector3(-3.3, y + 0.012, -4.4), Vector3(3.2, 0.024, 2.5), 0.01, false)
+	# TV console and TV on the left wall
+	rb("furn_wood", Vector3(-5.5, y + 0.26, -4.4), Vector3(0.45, 0.52, 1.9), 0.02)
+	rb("black_plastic", Vector3(-5.27, y + 0.26, -3.95), Vector3(0.01, 0.38, 0.8), 0.004, false)
+	rb("black_plastic", Vector3(-5.27, y + 0.26, -4.85), Vector3(0.01, 0.38, 0.8), 0.004, false)
+	rb("black_plastic", Vector3(-5.5, y + 0.56, -4.4), Vector3(0.18, 0.04, 0.5), 0.01, false)
+	rb("black_plastic", Vector3(-5.55, y + 1.06, -4.4), Vector3(0.06, 0.82, 1.42), 0.015)
+	var sx: float = -5.515
+	h.lquad("tv_screen", Vector3(sx, y + 0.7, -3.74), Vector3(sx, y + 0.7, -5.06), Vector3(sx, y + 1.42, -5.06), Vector3(sx, y + 1.42, -3.74))
 	# sofa facing the TV
-	box("fabric_grey", Vector3(-1.6, F1 + 0.22, -4.4), Vector3(0.95, 0.44, 2.3))
-	box("fabric_grey", Vector3(-1.2, F1 + 0.6, -4.4), Vector3(0.22, 0.75, 2.3))
-	box("fabric_grey", Vector3(-1.6, F1 + 0.45, -3.25), Vector3(0.95, 0.5, 0.22))
-	box("fabric_grey", Vector3(-1.6, F1 + 0.45, -5.55), Vector3(0.95, 0.5, 0.22))
-	# coffee table
-	box("furn_wood", Vector3(-3.3, F1 + 0.38, -4.4), Vector3(0.7, 0.06, 1.2))
-	for c in [[-3.55, -3.9], [-3.05, -3.9], [-3.55, -4.9], [-3.05, -4.9]]:
-		box("furn_wood", Vector3(c[0], F1 + 0.18, c[1]), Vector3(0.05, 0.36, 0.05), false)
-	# armchair, floor lamp, bookshelf
-	box("fabric_green", Vector3(-4.6, F1 + 0.25, -7.6), Vector3(0.9, 0.5, 0.9))
-	box("fabric_green", Vector3(-4.6, F1 + 0.7, -8.0), Vector3(0.9, 0.6, 0.18))
-	geo.cyl("metal_black", h.L(Vector3(-5.3, F1, -8.8)), h.L(Vector3(-5.3, F1 + 1.5, -8.8)), 0.025, 0.025, 6, false, false)
-	geo.cyl("lampshade", h.L(Vector3(-5.3, F1 + 1.45, -8.8)), h.L(Vector3(-5.3, F1 + 1.75, -8.8)), 0.25, 0.16, 10, true, false)
-	lights.append({"pos": h.L(Vector3(-5.3, F1 + 1.6, -8.4)), "color": Color(1.0, 0.7, 0.4), "energy": 1.0, "range": 6.0})
-	box("furn_wood", Vector3(-2.0, F1 + 1.0, -9.6), Vector3(1.6, 2.0, 0.35))
-	for i in 4:
-		var y: float = F1 + 0.3 + 0.45 * float(i)
-		box("furn_wood", Vector3(-2.0, y, -9.45), Vector3(1.5, 0.04, 0.3), false)
-		for b in 7:
-			box("book", Vector3(-2.6 + 0.17 * float(b), y + 0.15, -9.45), Vector3(0.1, 0.26, 0.24), false)
-	lights.append({"pos": h.L(Vector3(-3.0, F2 - 0.4, -4.5)), "color": Color(0.7, 0.75, 1.0), "energy": 0.7, "range": 6.0})
+	var fx: float = -1.35
+	rb("fabric_grey", Vector3(fx, y + 0.24, -4.4), Vector3(0.95, 0.3, 2.25), 0.06)
+	for z in [-3.68, -4.4, -5.12]:
+		rb("fabric_grey", Vector3(fx - 0.08, y + 0.46, z), Vector3(0.74, 0.16, 0.7), 0.07, false)
+		rb("fabric_grey", Vector3(fx + 0.36, y + 0.72, z), Vector3(0.2, 0.46, 0.68), 0.08, false)
+	rb("fabric_grey", Vector3(fx + 0.43, y + 0.56, -4.4), Vector3(0.14, 0.72, 2.25), 0.05)
+	for z in [-3.2, -5.6]:
+		rb("fabric_grey", Vector3(fx, y + 0.5, z), Vector3(0.95, 0.38, 0.2), 0.08)
+	for q in [[-0.4, -3.4], [-0.4, -5.4], [0.4, -3.4], [0.4, -5.4]]:
+		lathe("furn_wood", Vector3(fx + q[0], y, q[1]), [Vector2(0.025, 0.0), Vector2(0.03, 0.09)], 8)
+	rb("fabric_green", Vector3(fx - 0.05, y + 0.6, -3.6), Vector3(0.14, 0.38, 0.38), 0.07, false, 0.4)
+	# coffee table with a lower shelf and a mug
+	rb("furn_wood", Vector3(-3.3, y + 0.42, -4.4), Vector3(0.7, 0.045, 1.2), 0.015)
+	rb("furn_wood", Vector3(-3.3, y + 0.14, -4.4), Vector3(0.62, 0.025, 1.1), 0.01, false)
+	legs("furn_wood", -3.3, -4.4, 0.7, 1.2, y, y + 0.4, 0.05)
+	lathe("porcelain", Vector3(-3.2, y + 0.445, -4.1), [Vector2(0.0, 0.0), Vector2(0.04, 0.0), Vector2(0.042, 0.09), Vector2(0.036, 0.09), Vector2(0.034, 0.01)], 12)
+	# armchair
+	var ac := Vector3(-2.2, y, -7.4)
+	rb("fabric_green", ac + Vector3(0, 0.24, 0), Vector3(0.85, 0.3, 0.85), 0.06)
+	rb("fabric_green", ac + Vector3(-0.02, 0.45, 0), Vector3(0.68, 0.14, 0.66), 0.06, false)
+	rb("fabric_green", ac + Vector3(0.36, 0.66, 0), Vector3(0.16, 0.6, 0.85), 0.06)
+	for dz in [-0.38, 0.38]:
+		rb("fabric_green", ac + Vector3(0, 0.48, dz), Vector3(0.85, 0.32, 0.12), 0.05)
+	# floor lamp
+	lathe("black_plastic", Vector3(-5.3, y, -8.7), [Vector2(0.0, 0.0), Vector2(0.16, 0.0), Vector2(0.16, 0.025), Vector2(0.02, 0.035), Vector2(0.018, 1.45), Vector2(0.0, 1.46)], 12)
+	lathe("lampshade", Vector3(-5.3, y + 1.38, -8.7), [Vector2(0.24, 0.0), Vector2(0.15, 0.32)], 16)
+	lights.append({"pos": h.L(Vector3(-5.2, y + 1.5, -8.4)), "color": Color(1.0, 0.7, 0.4), "energy": 1.0, "range": 6.0})
+	# bookshelf on the back wall
+	var bx: float = -3.4
+	rb("furn_wood", Vector3(bx, y + 1.0, -9.62), Vector3(1.6, 2.0, 0.03), 0.005, false)
+	for sx2 in [-0.79, 0.79]:
+		rb("furn_wood", Vector3(bx + sx2, y + 1.0, -9.47), Vector3(0.03, 2.0, 0.32), 0.008)
+	var bmats: Array = ["book", "book2", "book3", "book4"]
+	var r := RandomNumberGenerator.new()
+	r.seed = 5
+	for i in 5:
+		var sy: float = y + 0.02 + 0.45 * float(i)
+		rb("furn_wood", Vector3(bx, sy, -9.47), Vector3(1.6, 0.03, 0.32), 0.008, i == 0)
+		if i == 4:
+			break
+		var px: float = bx - 0.72
+		while px < bx + 0.68:
+			var bw: float = r.randf_range(0.035, 0.07)
+			var bh: float = r.randf_range(0.24, 0.34)
+			rb(bmats[r.randi_range(0, 3)], Vector3(px + bw * 0.5, sy + 0.015 + bh * 0.5, -9.48), Vector3(bw, bh, r.randf_range(0.2, 0.26)), 0.006, false)
+			px += bw + 0.004
+			if r.randf() < 0.08:
+				px += 0.12
+	# a plant in the corner and two framed pictures
+	lathe("pot", Vector3(-0.3, y, -9.3), [Vector2(0.0, 0.0), Vector2(0.15, 0.0), Vector2(0.2, 0.38), Vector2(0.17, 0.38), Vector2(0.17, 0.34), Vector2(0.0, 0.34)], 14)
+	var rr := RandomNumberGenerator.new()
+	rr.seed = 9
+	for i in 5:
+		var d := Vector3(rr.randf_range(-1, 1), rr.randf_range(0.2, 1), rr.randf_range(-1, 1)).normalized()
+		var pc: Vector3 = h.L(Vector3(-0.3, y + 0.75, -9.3))
+		Nature.card(geo, "leafcard_bush", pc + d * 0.2, 0.55, rr, pc - Vector3(0, 0.3, 0), 0.4)
+	for q in [[-2.9, "art1"], [-1.2, "art2"]]:
+		rb("furn_wood", Vector3(q[0], y + 1.65, -0.24), Vector3(0.75, 0.55, 0.03), 0.01, false)
+		rb(q[1], Vector3(q[0], y + 1.65, -0.26), Vector3(0.65, 0.45, 0.01), 0.003, false)
+	lights.append({"pos": h.L(Vector3(-3.0, F2 - 0.4, -4.5)), "color": Color(1.0, 0.82, 0.62), "energy": 0.8, "range": 6.5})
 
 
 func _kitchen() -> void:
-	# counters along the back wall, upper cabinets, fridge, table and chairs
-	box("cabinet", Vector3(2.3, F1 + 0.45, -D + 0.5), Vector3(3.2, 0.9, 0.6))
-	box("counter", Vector3(2.3, F1 + 0.92, -D + 0.5), Vector3(3.3, 0.05, 0.65))
-	box("cabinet", Vector3(2.3, F1 + 1.9, -D + 0.38), Vector3(3.2, 0.7, 0.35))
-	box("appliance", Vector3(4.6, F1 + 0.95, -D + 0.5), Vector3(0.85, 1.9, 0.7))
-	box("furn_wood", Vector3(2.4, F1 + 0.75, -7.2), Vector3(1.4, 0.06, 0.9))
-	for c in [[1.8, -6.85], [3.0, -6.85], [1.8, -7.55], [3.0, -7.55]]:
-		box("furn_wood", Vector3(c[0], F1 + 0.36, c[1]), Vector3(0.06, 0.72, 0.06), false)
-	for cz in [-6.3, -8.1]:
-		box("furn_wood", Vector3(2.4, F1 + 0.45, cz), Vector3(0.45, 0.05, 0.45))
-		box("furn_wood", Vector3(2.4, F1 + 0.8, cz + (0.2 if cz < -7.0 else -0.2)), Vector3(0.45, 0.7, 0.05), false)
-	lights.append({"pos": h.L(Vector3(2.4, F2 - 0.5, -7.4)), "color": Color(1.0, 0.85, 0.65), "energy": 0.9, "range": 6.0})
+	var y: float = F1
+	var zb: float = -D + T
+	# lower cabinets with doors and handles, counter, sink, hob, upper cabinets
+	rb("cabinet", Vector3(2.4, y + 0.43, zb + 0.3), Vector3(3.6, 0.86, 0.58), 0.01)
+	for i in 6:
+		var dx: float = 0.9 + 0.6 * float(i)
+		rb("cabinet", Vector3(dx, y + 0.47, zb + 0.6), Vector3(0.56, 0.7, 0.02), 0.008, false)
+		rb("chrome", Vector3(dx + 0.2, y + 0.72, zb + 0.62), Vector3(0.02, 0.12, 0.02), 0.006, false)
+	rb("black_plastic", Vector3(2.4, y + 0.04, zb + 0.55), Vector3(3.6, 0.08, 0.04), 0.005, false)
+	rb("counter", Vector3(2.4, y + 0.885, zb + 0.31), Vector3(3.7, 0.04, 0.64), 0.012)
+	rb("metal_grey", Vector3(1.6, y + 0.9, zb + 0.32), Vector3(0.6, 0.012, 0.4), 0.004, false)
+	lathe("chrome", Vector3(1.6, y + 0.905, zb + 0.08), [Vector2(0.0, 0.0), Vector2(0.025, 0.0), Vector2(0.015, 0.02), Vector2(0.012, 0.32), Vector2(0.0, 0.33)], 8)
+	rb("chrome", Vector3(1.6, y + 1.2, zb + 0.15), Vector3(0.025, 0.025, 0.18), 0.008, false)
+	rb("black_plastic", Vector3(3.3, y + 0.91, zb + 0.32), Vector3(0.6, 0.01, 0.5), 0.004, false)
+	for q in [[-0.14, -0.12], [0.14, -0.12], [-0.14, 0.12], [0.14, 0.12]]:
+		lathe("metal_grey", Vector3(3.3 + q[0], y + 0.915, zb + 0.32 + q[1]), [Vector2(0.0, 0.0), Vector2(0.08, 0.0), Vector2(0.08, 0.006), Vector2(0.0, 0.006)], 12)
+	rb("cabinet", Vector3(2.4, y + 1.85, zb + 0.17), Vector3(3.6, 0.7, 0.34), 0.01)
+	for i in 6:
+		rb("cabinet", Vector3(0.9 + 0.6 * float(i), y + 1.85, zb + 0.345), Vector3(0.56, 0.64, 0.02), 0.008, false)
+	# fridge
+	rb("appliance", Vector3(5.2, y + 0.95, zb + 0.4), Vector3(0.85, 1.9, 0.75), 0.03)
+	rb("appliance", Vector3(5.2, y + 1.32, zb + 0.785), Vector3(0.83, 0.02, 0.02), 0.005, false)
+	rb("chrome", Vector3(4.85, y + 1.0, zb + 0.8), Vector3(0.025, 0.5, 0.03), 0.01, false)
+	# dining table and chairs
+	var tc := Vector3(2.4, y, -7.3)
+	rb("furn_wood", tc + Vector3(0, 0.75, 0), Vector3(1.5, 0.05, 0.9), 0.02)
+	legs("furn_wood", tc.x, tc.z, 1.4, 0.8, y, y + 0.73, 0.06)
+	for q in [[-0.38, -0.62], [0.38, -0.62], [-0.38, 0.62], [0.38, 0.62]]:
+		var cc: Vector3 = tc + Vector3(q[0], 0, q[1])
+		var back: float = -0.2 if q[1] < 0.0 else 0.2
+		rb("furn_wood", cc + Vector3(0, 0.45, 0), Vector3(0.42, 0.04, 0.42), 0.015)
+		legs("furn_wood", cc.x, cc.z, 0.42, 0.42, y, y + 0.44, 0.035)
+		rb("furn_wood", cc + Vector3(0, 0.75, back), Vector3(0.42, 0.34, 0.035), 0.015, false)
+	lathe("lampshade", Vector3(2.4, F2 - 0.95, -7.3), [Vector2(0.24, 0.0), Vector2(0.18, 0.12), Vector2(0.03, 0.4)], 16)
+	geo.cyl("black_plastic", h.L(Vector3(2.4, F2 - 0.55, -7.3)), h.L(Vector3(2.4, F2 - 0.2, -7.3)), 0.006, 0.006, 4, false, false)
+	lights.append({"pos": h.L(Vector3(2.4, F2 - 1.0, -7.3)), "color": Color(1.0, 0.85, 0.65), "energy": 0.9, "range": 6.0})
 
 
 func _bedrooms() -> void:
-	# front bedroom (x < 0): bed, nightstand with a lamp, dresser
-	box("furn_wood", Vector3(-3.6, F2 + 0.22, -2.4), Vector3(1.6, 0.44, 2.1))
-	box("bedding", Vector3(-3.6, F2 + 0.5, -2.3), Vector3(1.55, 0.14, 1.9))
-	box("bedding", Vector3(-3.6, F2 + 0.6, -1.5), Vector3(1.3, 0.12, 0.4))
-	box("furn_wood", Vector3(-3.6, F2 + 0.6, -1.25), Vector3(1.6, 1.2, 0.08))
-	box("furn_wood", Vector3(-5.2, F2 + 0.3, -1.0), Vector3(0.5, 0.6, 0.45))
-	geo.cyl("lampshade", h.L(Vector3(-5.2, F2 + 0.65, -1.0)), h.L(Vector3(-5.2, F2 + 0.9, -1.0)), 0.16, 0.1, 8, true, false)
-	box("furn_wood", Vector3(-1.0, F2 + 0.55, -4.9), Vector3(1.4, 1.1, 0.5))
+	var y: float = F2
+	# front bedroom: bed with headboard against the left wall, nightstand, dresser
+	var bc := Vector3(-4.6, y, -2.4)
+	rb("furn_wood", bc + Vector3(0, 0.18, 0), Vector3(2.15, 0.3, 1.7), 0.03)
+	rb("bedding", bc + Vector3(0.05, 0.42, 0), Vector3(2.0, 0.2, 1.6), 0.08)
+	rb("duvet", bc + Vector3(0.35, 0.54, 0), Vector3(1.45, 0.1, 1.68), 0.05, false)
+	for dz in [-0.38, 0.38]:
+		rb("bedding", bc + Vector3(-0.72, 0.6, dz), Vector3(0.36, 0.14, 0.62), 0.07, false)
+	rb("furn_wood", bc + Vector3(-1.08, 0.55, 0), Vector3(0.08, 1.1, 1.75), 0.03)
+	var ns := Vector3(-5.35, y, -0.85)
+	rb("furn_wood", ns + Vector3(0, 0.28, 0), Vector3(0.45, 0.56, 0.45), 0.02)
+	rb("furn_wood", ns + Vector3(0.23, 0.36, 0), Vector3(0.01, 0.16, 0.36), 0.004, false)
+	lathe("porcelain", ns + Vector3(0, 0.56, 0), [Vector2(0.0, 0.0), Vector2(0.08, 0.0), Vector2(0.1, 0.12), Vector2(0.02, 0.24), Vector2(0.0, 0.25)], 12)
+	lathe("lampshade", ns + Vector3(0, 0.78, 0), [Vector2(0.17, 0.0), Vector2(0.11, 0.2)], 14)
+	var dr := Vector3(-0.9, y, -0.45)
+	rb("furn_wood", dr + Vector3(0, 0.55, 0), Vector3(1.3, 1.1, 0.48), 0.02)
+	for i in 3:
+		var dy: float = 0.22 + 0.32 * float(i)
+		rb("furn_wood", dr + Vector3(0, dy, -0.245), Vector3(1.2, 0.28, 0.01), 0.004, false)
+		rb("chrome", dr + Vector3(0, dy, -0.26), Vector3(0.2, 0.02, 0.02), 0.006, false)
+	rb("furn_wood", Vector3(-3.0, y + 1.6, -5.42), Vector3(0.8, 0.6, 0.03), 0.01, false)
+	rb("art2", Vector3(-3.0, y + 1.6, -5.4), Vector3(0.7, 0.5, 0.01), 0.003, false)
 	lights.append({"pos": h.L(Vector3(-3.0, TOP - 0.4, -2.5)), "color": Color(1.0, 0.75, 0.5), "energy": 0.7, "range": 5.0})
-	# back bedroom: desk, chair, wardrobe
-	box("furn_wood", Vector3(2.0, F2 + 0.74, -9.4), Vector3(1.4, 0.05, 0.6))
-	box("furn_wood", Vector3(1.4, F2 + 0.37, -9.4), Vector3(0.05, 0.74, 0.55), false)
-	box("furn_wood", Vector3(2.6, F2 + 0.37, -9.4), Vector3(0.05, 0.74, 0.55), false)
-	box("furn_wood", Vector3(2.0, F2 + 0.45, -8.7), Vector3(0.45, 0.05, 0.45))
-	box("furn_wood", Vector3(4.6, F2 + 1.0, -9.4), Vector3(1.2, 2.0, 0.6))
-	box("bedding", Vector3(-0.3, F2 + 0.3, -8.4), Vector3(1.0, 0.6, 1.9))
+	# back bedroom: desk with a chair, wardrobe, single bed
+	var dk := Vector3(1.9, y, -9.35)
+	rb("furn_wood", dk + Vector3(0, 0.74, 0), Vector3(1.4, 0.04, 0.6), 0.015)
+	legs("furn_wood", dk.x, dk.z, 1.4, 0.6, y, y + 0.72, 0.05)
+	rb("black_plastic", dk + Vector3(0, 1.0, -0.15), Vector3(0.6, 0.38, 0.03), 0.01, false)
+	rb("black_plastic", dk + Vector3(0, 0.77, 0.1), Vector3(0.45, 0.02, 0.15), 0.005, false)
+	var ch := Vector3(1.9, y, -8.7)
+	rb("fabric_grey", ch + Vector3(0, 0.46, 0), Vector3(0.48, 0.08, 0.46), 0.03)
+	rb("fabric_grey", ch + Vector3(0, 0.8, 0.22), Vector3(0.46, 0.5, 0.06), 0.03, false)
+	lathe("black_plastic", ch, [Vector2(0.0, 0.0), Vector2(0.26, 0.0), Vector2(0.26, 0.03), Vector2(0.025, 0.05), Vector2(0.025, 0.42), Vector2(0.0, 0.43)], 10)
+	rb("furn_wood", Vector3(4.7, y + 1.0, -9.45), Vector3(1.2, 2.0, 0.6), 0.02)
+	rb("furn_wood", Vector3(4.7, y + 1.0, -9.14), Vector3(0.01, 1.9, 0.02), 0.003, false)
+	rb("furn_wood", Vector3(-0.35, y + 0.2, -8.3), Vector3(1.0, 0.3, 2.0), 0.03)
+	rb("bedding", Vector3(-0.35, y + 0.4, -8.3), Vector3(0.94, 0.16, 1.92), 0.07)
+	rb("duvet", Vector3(-0.35, y + 0.5, -8.0), Vector3(0.98, 0.08, 1.3), 0.04, false)
 
 
 func _bathroom() -> void:
+	var y: float = F2
 	var x0: float = -W * 0.5 + T
 	var x1: float = -1.56
 	var z0: float = -D + T
 	var z1: float = -5.56
-	box("tile", Vector3((x0 + x1) * 0.5, F2 + 0.02, (z0 + z1) * 0.5), Vector3(x1 - x0, 0.02, z1 - z0), false)
-	# tiles on the walls up to 1.2 m
-	box("tile", Vector3((x0 + x1) * 0.5, F2 + 0.6, z0 + 0.01), Vector3(x1 - x0, 1.2, 0.02), false)
-	box("tile", Vector3(x0 + 0.01, F2 + 0.6, (z0 + z1) * 0.5), Vector3(0.02, 1.2, z1 - z0), false)
-	# bathtub along the left wall
-	box("porcelain", Vector3(x0 + 0.42, F2 + 0.28, -7.2), Vector3(0.84, 0.56, 1.8))
-	box("water", Vector3(x0 + 0.42, F2 + 0.5, -7.2), Vector3(0.66, 0.02, 1.6), false)
-	# sink
-	box("porcelain", Vector3(-2.3, F2 + 0.85, z0 + 0.3), Vector3(0.6, 0.12, 0.45))
-	geo.cyl("porcelain", h.L(Vector3(-2.3, F2, z0 + 0.25)), h.L(Vector3(-2.3, F2 + 0.8, z0 + 0.25)), 0.08, 0.1, 8, false, true)
-	box("metal_grey", Vector3(-2.3, F2 + 1.55, z0 + 0.02), Vector3(0.55, 0.75, 0.02), false)
+	rb("tile", Vector3((x0 + x1) * 0.5, y + 0.012, (z0 + z1) * 0.5), Vector3(x1 - x0, 0.024, z1 - z0), 0.005, false)
+	rb("tile", Vector3((x0 + x1) * 0.5, y + 0.6, z0 + 0.01), Vector3(x1 - x0, 1.2, 0.02), 0.004, false)
+	rb("tile", Vector3(x0 + 0.01, y + 0.6, (z0 + z1) * 0.5), Vector3(0.02, 1.2, z1 - z0), 0.004, false)
+	rb("tile", Vector3(x1 - 0.07, y + 0.6, (z0 + z1) * 0.5), Vector3(0.02, 1.2, z1 - z0), 0.004, false)
+	# bathtub: rounded tub with a rim, water inside, chrome tap
+	var tc := Vector3(x0 + 0.44, y, -7.1)
+	rb("porcelain", tc + Vector3(0, 0.29, 0), Vector3(0.86, 0.58, 1.75), 0.06)
+	rb("water", tc + Vector3(0, 0.585, 0), Vector3(0.66, 0.01, 1.55), 0.004, false)
+	lathe("chrome", tc + Vector3(-0.3, 0.58, -0.8), [Vector2(0.0, 0.0), Vector2(0.03, 0.0), Vector2(0.02, 0.18), Vector2(0.0, 0.19)], 8)
+	rb("bedding", tc + Vector3(0.9, 0.012, 0), Vector3(0.55, 0.02, 0.9), 0.01, false)
+	# vanity with a round basin, tap and mirror
+	var vc := Vector3(-2.35, y, z0 + 0.28)
+	rb("cabinet", vc + Vector3(0, 0.42, 0), Vector3(0.8, 0.84, 0.5), 0.015)
+	rb("counter", vc + Vector3(0, 0.86, 0.01), Vector3(0.86, 0.04, 0.54), 0.01)
+	lathe("porcelain", vc + Vector3(0, 0.82, 0.02), [Vector2(0.0, 0.0), Vector2(0.16, 0.05), Vector2(0.21, 0.12), Vector2(0.21, 0.14)], 16)
+	lathe("chrome", vc + Vector3(0, 0.88, -0.2), [Vector2(0.0, 0.0), Vector2(0.022, 0.0), Vector2(0.014, 0.22), Vector2(0.0, 0.23)], 8)
+	rb("chrome", vc + Vector3(0, 1.1, -0.15), Vector3(0.02, 0.02, 0.12), 0.006, false)
+	rb("chrome", vc + Vector3(0, 1.62, -0.25), Vector3(0.68, 0.82, 0.02), 0.01, false)
 	# the toilet, against the back wall, facing into the room
 	var tx: float = -4.0
 	var tz: float = z0 + 0.62
-	box("porcelain", Vector3(tx, F2 + 0.72, z0 + 0.12), Vector3(0.48, 0.55, 0.2))
-	box("porcelain", Vector3(tx, F2 + 1.02, z0 + 0.12), Vector3(0.52, 0.05, 0.24), false)
-	geo.cyl("porcelain", h.L(Vector3(tx, F2, tz)), h.L(Vector3(tx, F2 + 0.3, tz)), 0.15, 0.16, 12, false, false)
-	geo.cyl("porcelain", h.L(Vector3(tx, F2 + 0.3, tz)), h.L(Vector3(tx, F2 + 0.42, tz)), 0.16, 0.24, 14, false, false)
-	# the seat ring
-	geo.cyl("porcelain", h.L(Vector3(tx, F2 + 0.42, tz)), h.L(Vector3(tx, F2 + 0.45, tz)), 0.25, 0.25, 16, false, false)
-	geo.col_box(h.L(Vector3(tx, F2 + 0.2, tz)), Vector3(0.3, 0.4, 0.3))
-	portal_pos = h.L(Vector3(tx, F2 + 0.43, tz))
-	lights.append({"pos": h.L(Vector3(tx, F2 + 1.0, tz + 0.3)), "color": Color(0.25, 0.55, 1.0), "energy": 2.2, "range": 5.0})
+	var t := Vector3(tx, y, tz)
+	lathe("porcelain", t, [Vector2(0.12, 0.0), Vector2(0.15, 0.06), Vector2(0.17, 0.2), Vector2(0.215, 0.36), Vector2(0.225, 0.41), Vector2(0.21, 0.42)], 20)
+	lathe("porcelain", t, [Vector2(0.2, 0.42), Vector2(0.16, 0.32), Vector2(0.09, 0.22)], 20)
+	lathe("porcelain", t + Vector3(0, 0.42, 0), [Vector2(0.19, 0.0), Vector2(0.235, 0.012), Vector2(0.23, 0.035), Vector2(0.185, 0.03)], 20)
+	rb("porcelain", Vector3(tx, y + 0.42, tz - 0.3), Vector3(0.3, 0.06, 0.2), 0.02, false)
+	rb("porcelain", Vector3(tx, y + 0.72, z0 + 0.13), Vector3(0.5, 0.56, 0.22), 0.04)
+	rb("porcelain", Vector3(tx, y + 1.02, z0 + 0.13), Vector3(0.54, 0.05, 0.26), 0.02, false)
+	rb("chrome", Vector3(tx - 0.17, y + 0.94, z0 + 0.25), Vector3(0.07, 0.025, 0.02), 0.008, false)
+	geo.col_box(h.L(Vector3(tx, y + 0.2, tz)), Vector3(0.3, 0.4, 0.3))
+	portal_pos = h.L(Vector3(tx, y + 0.4, tz))
+	# towel rail
+	rb("chrome", Vector3(x1 - 0.1, y + 1.1, -7.6), Vector3(0.03, 0.03, 0.6), 0.01, false)
+	rb("bedding", Vector3(x1 - 0.12, y + 0.9, -7.6), Vector3(0.03, 0.42, 0.5), 0.01, false)
+	lights.append({"pos": h.L(Vector3(tx, y + 1.0, tz + 0.3)), "color": Color(0.25, 0.55, 1.0), "energy": 2.2, "range": 5.0})

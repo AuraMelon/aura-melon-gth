@@ -21,8 +21,10 @@ func _ready() -> void:
 	await _frames(3)
 	var p = main.player
 	# --- intro: spawn on snow, the hole drops you into the town
-	_check(main.place == main.Place.INTRO, "the game starts on the snowy island")
-	_check(absf(p.ground_h - main.Config.INTRO_CENTER.y) < 0.3, "standing on the snow (ground %.2f)" % p.ground_h)
+	_check(main.place == main.Place.INTRO and p.camera.global_position.y > 15.0, "the game starts high in the sky above the snowy island")
+	await _frames(200)
+	_check(main.place == main.Place.INTRO, "you land on the island, not in the hole")
+	_check(absf(p.ground_h - main.Config.INTRO_CENTER.y) < 0.3 and p.global_position.y < 0.5, "standing on the snow (ground %.2f)" % p.ground_h)
 	var c: Vector3 = main.Config.INTRO_CENTER
 	p.teleport_to(Vector2(c.x + 0.2, c.z + 0.1))
 	await _frames(90)

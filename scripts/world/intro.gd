@@ -57,14 +57,16 @@ func build(parent: Node3D, c: Vector3) -> void:
 		var b0 := c + Vector3(cos(a0) * outer * 0.45, -9.0, sin(a0) * outer * 0.45)
 		var b1 := c + Vector3(cos(a1) * outer * 0.45, -9.0, sin(a1) * outer * 0.45)
 		geo.quad("rock", o0, o1, b1, b0)
-	var body := StaticBody3D.new()
-	root.add_child(body)
-	var cs := CollisionShape3D.new()
-	var sh := ConcavePolygonShape3D.new()
-	sh.set_faces(faces)
-	sh.backface_collision = true
-	cs.shape = sh
-	body.add_child(cs)
+	# Solid ground: one thick convex wedge per segment (a volume, so nothing can slip under it).
+	for i in seg:
+		var a0: float = TAU * float(i) / float(seg)
+		var a1: float = TAU * float(i + 1) / float(seg)
+		var pts := PackedVector3Array()
+		for a_r: Array in [[a0, inner[i]], [a1, inner[(i + 1) % seg]], [a0, outer + 0.5], [a1, outer + 0.5]]:
+			var dirv := Vector3(cos(a_r[0]), 0, sin(a_r[0]))
+			pts.append(c + dirv * a_r[1])
+			pts.append(c + dirv * a_r[1] + Vector3(0, -1.5, 0))
+		geo.col_convex(pts)
 	# snowy pines and rocks
 	for i in 16:
 		var a: float = TAU * float(i) / 16.0 + rng.randf_range(-0.15, 0.15)

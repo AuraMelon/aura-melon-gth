@@ -113,7 +113,17 @@ func _solve_arm(rig: Node3D, i: int, g: float) -> void:
 	var sh_b: Basis = (rest_g["shoulder_" + sfx] as Transform3D).basis
 	var bu: Basis = Basis(Quaternion(ua_r.basis.y.normalized(), (elbow - s_pt).normalized())) * ua_r.basis
 	_set_bone("upper_arm_" + sfx, sh_b.transposed() * bu, st)
-	var bf: Basis = Basis(Quaternion(fa_r.basis.y.normalized(), (wrist_pt - elbow).normalized())) * fa_r.basis
+	var fy: Vector3 = (wrist_pt - elbow).normalized()
+	var bf: Basis = Basis(Quaternion(fa_r.basis.y.normalized(), fy)) * fa_r.basis
+	# Roll the forearm with the hand (like the two forearm bones do) so turning your hand twists
+	# the whole forearm a little instead of wringing the wrist.
+	var hx: Vector3 = bh.x - fy * bh.x.dot(fy)
+	if hx.length() > 0.2:
+		hx = hx.normalized()
+		var twisted := Basis(hx, fy, hx.cross(fy)).orthonormalized()
+		var qa: Quaternion = bf.orthonormalized().get_rotation_quaternion()
+		var qb: Quaternion = twisted.get_rotation_quaternion()
+		bf = Basis(qa.slerp(qb, 0.8))
 	_set_bone("forearm_" + sfx, bu.transposed() * bf, 1.0)
 	_set_bone("hand_" + sfx, bf.transposed() * bh, 1.0 / st)
 

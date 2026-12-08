@@ -177,6 +177,48 @@ for i in range(0, N, step):
 tl *= 0.96 + 0.04 * tnoise(N, 30, 2, 31)
 save(np.stack([tl * 0.95, tl * 0.97, tl], -1), "tile.png")
 
+# ---- leaf puff card: a round, ragged clump of leaves with transparent edges (tree crowns)
+M = 512
+LC = Image.new("RGBA", (M, M), (0, 0, 0, 0))
+dl = ImageDraw.Draw(LC)
+cx = cy = M / 2
+ph1, ph2 = rng.uniform(0, 6.28, 2)
+order = []
+for i in range(2600):
+    ang0 = rng.uniform(0, 6.28)
+    rmax = M * (0.40 + 0.05 * np.sin(3 * ang0 + ph1) + 0.035 * np.sin(5 * ang0 + ph2))
+    rr = rmax * np.sqrt(rng.uniform(0, 1))
+    order.append((rr, ang0, rmax))
+order.sort(key=lambda q: -q[0])      # outer leaves first, inner ones drawn on top
+for rr, ang0, rmax in order:
+    x, y = cx + np.cos(ang0) * rr, cy + np.sin(ang0) * rr
+    r = rng.uniform(9, 20); ang = rng.uniform(0, 6.28)
+    depth = 1 - rr / rmax
+    g0 = rng.uniform(0.55, 1.1) * (0.75 + 0.35 * depth)
+    cc = (int(min(255, 78 * g0)), int(min(255, 128 * g0)), int(min(255, 30 * g0)), 255)
+    pts = []
+    for t in np.linspace(0, 6.28, 12):
+        px = np.cos(t) * r; py = np.sin(t) * r * 0.42
+        pts.append((x + px * np.cos(ang) - py * np.sin(ang), y + px * np.sin(ang) + py * np.cos(ang)))
+    dl.polygon(pts, fill=cc)
+la = np.array(LC).astype(np.float32) / 255.0
+yy, xx = np.mgrid[0:M, 0:M] / M
+la[..., :3] *= (0.8 + 0.3 * (1 - yy))[..., None]        # lighter on top
+save(la, "leafcard.png")
+
+# ---- grass blades card (tufts on the lawns)
+G2 = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+dg = ImageDraw.Draw(G2)
+for i in range(70):
+    x0 = rng.uniform(20, 236); h = rng.uniform(120, 250); lean = rng.uniform(-40, 40); w = rng.uniform(5, 10)
+    g0 = rng.uniform(0.7, 1.15)
+    col_b = (int(50 * g0), int(105 * g0), int(25 * g0), 255)
+    dg.polygon([(x0 - w / 2, 256), (x0 + w / 2, 256), (x0 + lean, 256 - h)], fill=col_b)
+ga = np.array(G2).astype(np.float32) / 255.0
+yy = np.linspace(0, 1, 256)[:, None]
+ga[..., :3] *= (0.55 + 0.6 * (1 - yy))[..., None]
+save(ga, "grassblades.png")
+
 # =========================================================== audio
 SR = 22050
 def wav(name, x):

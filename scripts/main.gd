@@ -325,7 +325,7 @@ func go_intro() -> void:
 	player.bound_center = Vector2(Config.INTRO_CENTER.x, Config.INTRO_CENTER.z)
 	player.bound_radius = 16.0
 	player.reset_motion()
-	player.teleport_to(Vector2(intro.spawn.x, intro.spawn.z), intro.spawn_yaw)
+	player.teleport_to(Vector2(intro.spawn.x, intro.spawn.z), intro.spawn_yaw, NAN, 22.0)   # drop in from the sky
 
 
 func go_town(fade: bool = true) -> void:
@@ -396,7 +396,8 @@ func _process(_delta: float) -> void:
 	_motes.global_position = head
 	if place == Place.INTRO:
 		# Fell into the glowing hole?
-		if head.y < Config.INTRO_CENTER.y - 1.2:
+		var off := Vector2(head.x - Config.INTRO_CENTER.x, head.z - Config.INTRO_CENTER.z)
+		if head.y < Config.INTRO_CENTER.y - 1.2 and off.length() < intro.hole_r * 1.8:
 			place = Place.FALLING
 			_whoosh.play()
 			_fade_quad.visible = true

@@ -9,6 +9,7 @@ var o: Vector3
 var yaw: float
 var b: Basis
 var trim_mat: String = "trim"
+var shutter_mat: String = "shutter"
 
 
 func _init(g, origin: Vector3, facing_yaw: float) -> void:
@@ -24,6 +25,10 @@ func L(p: Vector3) -> Vector3:
 
 func lbox(mat: String, c: Vector3, size: Vector3, collide: bool = true) -> void:
 	geo.box(mat, L(c), size, yaw, collide)
+
+
+func lrbox(mat: String, c: Vector3, size: Vector3, bevel: float = 0.03, collide: bool = true) -> void:
+	geo.rbox(mat, L(c), size, yaw, bevel, collide, false)
 
 
 func lquad(mat: String, a: Vector3, bb: Vector3, c: Vector3, d: Vector3) -> void:
@@ -47,7 +52,7 @@ func window_front(x: float, y: float, zf: float, w: float, h: float, lit: bool, 
 		Vector3(x + w * 0.5, y + h * 0.5, zf + 0.012), Vector3(x - w * 0.5, y + h * 0.5, zf + 0.012))
 	if shutters:
 		for s in [-1.0, 1.0]:
-			lbox("shutter", Vector3(x + s * (w * 0.5 + t + 0.22), y, zf + 0.03), Vector3(0.4, h + 0.1, 0.05), false)
+			lbox(shutter_mat, Vector3(x + s * (w * 0.5 + t + 0.22), y, zf + 0.03), Vector3(0.4, h + 0.1, 0.05), false)
 
 
 ## Window on a wall rotated by `rot` (radians) about the local origin of that wall.
@@ -120,7 +125,7 @@ func build(w: float, d: float, siding: String, roof: String, door_mat: String, g
 		var cx: float = float(chimney_side) * (w * 0.5 - 1.3)
 		var ch_top: float = ridge + 0.9
 		lbox("brick", Vector3(cx, (top - 1.0 + ch_top) * 0.5, -d * 0.62), Vector3(1.0, ch_top - top + 1.0, 1.0))
-		lbox("concrete_plain", Vector3(cx, ch_top + 0.06, -d * 0.62), Vector3(1.15, 0.12, 1.15))
+		lrbox("concrete_plain", Vector3(cx, ch_top + 0.06, -d * 0.62), Vector3(1.15, 0.12, 1.15), 0.03)
 	# front windows: upstairs 4, downstairs 2 + door
 	var lit_p: float = 0.25
 	for x in [-w * 0.36, -w * 0.13, w * 0.13, w * 0.36]:
@@ -143,8 +148,8 @@ func build(w: float, d: float, siding: String, roof: String, door_mat: String, g
 	var res: Dictionary = {"ridge": ridge, "top": top}
 	# porch
 	if porch:
-		lbox("concrete_plain", Vector3(door_x, 0.25, 1.1), Vector3(3.2, 0.5, 2.2))
-		lbox("concrete_plain", Vector3(door_x, 0.12, 2.45), Vector3(1.6, 0.24, 0.5))
+		lrbox("concrete_plain", Vector3(door_x, 0.25, 1.1), Vector3(3.2, 0.5, 2.2), 0.04)
+		lrbox("concrete_plain", Vector3(door_x, 0.12, 2.45), Vector3(1.6, 0.24, 0.5), 0.04)
 		lbox(roof, Vector3(door_x, f + 2.95, 1.2), Vector3(3.6, 0.16, 2.6))
 		lbox("trim", Vector3(door_x, f + 2.82, 1.2), Vector3(3.5, 0.14, 2.5), false)
 		for sx in [-1.4, 1.4]:
@@ -189,7 +194,7 @@ func build(w: float, d: float, siding: String, roof: String, door_mat: String, g
 		var dd: float = 3.8
 		var dh: float = 0.95
 		var zc: float = -d - dd * 0.5
-		lbox("wood_dark", Vector3(dx, dh - 0.08, zc), Vector3(dw, 0.16, dd))
+		lrbox("wood_dark", Vector3(dx, dh - 0.08, zc), Vector3(dw, 0.16, dd), 0.03)
 		window_on(PI, Vector3(0, 0, -d), -dx, dh + 1.1, 1.6, 2.1, false)
 		for px in [-dw * 0.5, 0.0, dw * 0.5]:
 			for pz in [-d - 0.1, -d - dd]:
@@ -217,7 +222,7 @@ func build(w: float, d: float, siding: String, roof: String, door_mat: String, g
 		var steps: int = 5
 		for k in steps:
 			var sy: float = dh - (float(k) + 1.0) * dh / float(steps + 1)
-			lbox("wood_dark", Vector3(sx0, sy, -d - dd - 0.3 - 0.3 * float(k)), Vector3(1.3, 0.12, 0.32))
+			lrbox("wood_dark", Vector3(sx0, sy, -d - dd - 0.3 - 0.3 * float(k)), Vector3(1.3, 0.12, 0.32), 0.025)
 		res["deck"] = L(Vector3(dx, dh, zc))
 	yaw = saved_yaw
 	return res

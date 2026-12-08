@@ -13,6 +13,7 @@ static func _std(tex: String, col: Color, rough: float, metal: float = 0.0) -> S
 	m.roughness = rough
 	m.metallic = metal
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.vertex_color_use_as_albedo = true        # baked contact shadows (see geo.gd)
 	return m
 
 
@@ -96,7 +97,16 @@ static func build(geo) -> void:
 	add.call("cabinet", _std("wood", Color(0.75, 0.72, 0.68), 0.6), 1.0)
 	add.call("appliance", _std("", Color(0.88, 0.88, 0.86), 0.3, 0.3), 1.0)
 	add.call("furn_wood", _std("wood", Color(0.5, 0.36, 0.26), 0.6), 1.0)
-	add.call("book", _std("", Color(0.4, 0.15, 0.1), 0.8), 1.0)
+	add.call("book", _std("", Color(0.45, 0.14, 0.1), 0.8), 1.0)
+	add.call("book2", _std("", Color(0.12, 0.2, 0.42), 0.8), 1.0)
+	add.call("book3", _std("", Color(0.16, 0.34, 0.2), 0.8), 1.0)
+	add.call("book4", _std("", Color(0.75, 0.66, 0.42), 0.8), 1.0)
+	add.call("art1", _std("", Color(0.85, 0.45, 0.2), 0.7), 1.0)
+	add.call("art2", _std("", Color(0.25, 0.45, 0.6), 0.7), 1.0)
+	add.call("chrome", _std("", Color(0.8, 0.8, 0.82), 0.15, 1.0), 1.0)
+	add.call("black_plastic", _std("", Color(0.04, 0.04, 0.045), 0.35), 1.0)
+	add.call("pot", _std("", Color(0.6, 0.32, 0.2), 0.8), 1.0)
+	add.call("duvet", _std("fur", Color(0.55, 0.62, 0.78), 1.0), 0.6)
 	var shade := _std("", Color(0.95, 0.85, 0.6), 0.8)
 	shade.emission_enabled = true
 	shade.emission = Color(1.0, 0.75, 0.4)
@@ -150,6 +160,20 @@ void fragment() {
 	needles.alpha_scissor_threshold = 0.45
 	needles.cull_mode = BaseMaterial3D.CULL_DISABLED
 	add.call("needles", needles, 1.0)
+	# leaf-puff cards for tree crowns and grass blades for the lawns
+	for k in [["leafcard", Color(1.0, 1.0, 0.9)], ["leafcard_b", Color(1.15, 1.1, 0.72)], ["leafcard_bush", Color(0.8, 0.92, 0.75)]]:
+		var lc := _std("leafcard", k[1], 0.85)
+		lc.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		lc.alpha_scissor_threshold = 0.5
+		lc.cull_mode = BaseMaterial3D.CULL_DISABLED
+		lc.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP
+		add.call(k[0], lc, 1.0)
+	var gb := _std("grassblades", Color(1.45, 1.5, 1.15), 0.9)
+	gb.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	gb.alpha_scissor_threshold = 0.5
+	gb.cull_mode = BaseMaterial3D.CULL_DISABLED
+	gb.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP
+	add.call("grassblades", gb, 1.0)
 	var water := ShaderMaterial.new()
 	var sh := Shader.new()
 	sh.code = """shader_type spatial;

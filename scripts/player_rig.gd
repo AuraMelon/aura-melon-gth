@@ -39,9 +39,12 @@ var _calib_t: float = 0.0
 var _yaw: float = 0.0
 var _curl: Array[float] = [0.0, 0.0]
 var _was_touching: Array[bool] = [false, false]
+var _tap_cd: Array[float] = [0.0, 0.0]       # Gorilla Tag style: a hand can only tap again after a short cooldown
+const TAP_COOLDOWN := 0.15
 var _pending_tp: Array = []         # VR: teleport again once the headset is tracked
 var _wait_ground: int = 0
-var _drop_from: float = 60.0          # frames to wait for the physics world after a teleport
+var _drop_from: float = 60.0
+var _sky: float = 0.0          # frames to wait for the physics world after a teleport
 var _shape := SphereShape3D.new()
 var _q := PhysicsShapeQueryParameters3D.new()
 var _ray := PhysicsRayQueryParameters3D.new()
@@ -116,9 +119,10 @@ func fist_world(i: int) -> Vector3:
 
 ## Puts the player's head above point p (x, z) standing on whatever is below.
 ## `from_y`: look for the ground below this height (to land inside a house, not on its roof).
-func teleport_to(p: Vector2, yaw: float = NAN, from_y: float = NAN) -> void:
+## `sky`: start this many metres above the ground and fall down.
+func teleport_to(p: Vector2, yaw: float = NAN, from_y: float = NAN, sky: float = 0.0) -> void:
 	if xr_active and camera.position == Vector3.ZERO:
-		_pending_tp = [p, yaw, from_y]       # the head is not tracked yet: its real spot in the room is unknown
+		_pending_tp = [p, yaw, from_y, sky]       # the head is not tracked yet: its real spot in the room is unknown
 	if not is_nan(yaw):
 		rotation.y = yaw
 	var c: Vector3 = camera.global_position
@@ -130,7 +134,8 @@ func teleport_to(p: Vector2, yaw: float = NAN, from_y: float = NAN) -> void:
 	if ground_h < -49.0:
 		_wait_ground = 30      # colliders not in the physics space yet: hold still until they are
 		ground_h = global_position.y - _base_floor()
-	global_position.y = _floor_y()
+	_sky = sky
+	global_position.y = _floor_y() + sky
 
 
 func reset_motion() -> void:
@@ -171,14 +176,14 @@ func _process(delta: float) -> void:
 		_pending_tp = []
 		rotation.y = 0.0
 		reset_motion()
-		teleport_to(tp[0], tp[1], tp[2])
+		teleport_to(tp[0], tp[1], tp[2], tp[3])
 	if _wait_ground > 0:
 		_wait_ground -= 1
 		var g: float = _ground_below(Vector3(camera.global_position.x, _drop_from, camera.global_position.z))
 		if g > -49.0:
 			_wait_ground = 0
 			ground_h = g
-			global_position.y = _floor_y()
+			global_position.y = _floor_y() + _sky
 		_update_arms()
 		return
 	if enabled:
@@ -193,6 +198,17 @@ func _vr_move(delta: float) -> void:
 	calibrate(camera.position.y, delta)
 	apply_height_lock()
 	_snap_turn((right_hand as XRController3D).get_vector2("primary").x)
+	var tracked: bool = (left_hand as XRController3D).get_has_tracking_data() and (right_hand as XRController3D).get_has_tracking_data() and camera.position != Vector3.ZERO
+	if not tracked:
+		# Controllers asleep or the headset not tracked yet: hands do nothing (an untracked
+		# controller reports the floor of the room, which would grab the ground from below).
+		loco.reset_pending()
+		_tracked_world = [global_transform * left_hand.position, global_transform * right_hand.position]
+		_fall(delta)
+		_settle(Vector2(global_position.x, global_position.z))
+		for i in 2:
+			fists[i].transform = (left_hand if i == 0 else right_hand).transform
+		return
 	gorilla_step(delta, [left_hand.position * 1.0, right_hand.position * 1.0])
 	for i in 2:
 		fists[i].transform = Transform3D((left_hand if i == 0 else right_hand).transform.basis, to_local(loco.follower[i]))
@@ -223,7 +239,9 @@ func gorilla_step(delta: float, locals: Array) -> void:
 		loco.velocity = vel
 	_settle(before_xz)
 	for i in 2:
-		if pinned[i] and not _was_touching[i]:
+		_tap_cd[i] = maxf(0.0, _tap_cd[i] - delta)
+		if pinned[i] and not _was_touching[i] and _tap_cd[i] <= 0.0:
+			_tap_cd[i] = TAP_COOLDOWN
 			hand_tapped.emit(i, clampf(loco.velocity.length() * 0.2 + 0.3, 0.2, 1.0), loco.follower[i])
 			if xr_active:
 				((left_hand if i == 0 else right_hand) as XRController3D).trigger_haptic_pulse(&"haptic", 120.0, 0.35, 0.06, 0.0)
@@ -246,6 +264,12 @@ func _settle(prev_xz: Vector2) -> void:
 	var head: Vector3 = camera.global_position
 	var feet_y: float = global_position.y - _base_floor()
 	var g: float = _ground_below(head)
+	if g < -49.0:
+		# Nothing below the head: if a floor is just above it we sank through - stand back on it.
+		var above: float = _ground_below(head + Vector3.UP * 2.5)
+		if above > -49.0 and above > head.y - 1.0:
+			g = above
+			global_position.y = g + _base_floor()
 	if g > feet_y + Config.STEP_UP and g > ground_h + 0.05:
 		# Too tall to step onto: the body stops at the ledge.
 		global_position.x = prev_xz.x

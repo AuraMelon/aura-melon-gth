@@ -21,6 +21,11 @@ func _ready() -> void:
 	main.go_town(false)
 	p.camera.rotation.x = 0.0
 	await _shot("yard")
+	var sp: Vector3 = main.town.spawn
+	p.teleport_to(Vector2(sp.x - 6.0, sp.z + 2.0), -PI * 0.3)
+	p.camera.rotation.x = 0.3
+	await _shot("tree")
+	p.camera.rotation.x = 0.0
 	p.teleport_to(Vector2(-20, 0), -PI * 0.5)
 	await _shot("street")
 	p.teleport_to(Vector2(30, -1), PI * 0.5)

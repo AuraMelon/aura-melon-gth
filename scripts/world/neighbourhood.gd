@@ -27,6 +27,7 @@ var sound_spots: Array = []            # [{pos, stream, db}]
 var animated: Array = []               # nodes with a sway() method (see props)
 var _swings: Array = []
 var black = null                       # the enterable black house (BlackHouse)
+var no_grass: Array[Rect2] = []        # house footprints, drives and walks (no grass tufts there)
 
 
 func build(parent: Node3D) -> void:
@@ -65,6 +66,7 @@ func build(parent: Node3D) -> void:
 	_poles_and_lamps()
 	_edge_trees()
 	geo.commit(root)
+	_grass()
 
 
 # ------------------------------------------------------------------ ground
@@ -148,6 +150,10 @@ func _lot(x: float, front_z: float, yaw: float, side: int, siding: String, k: in
 	else:
 		res = h.build(w, d, siding, roof, door_mat, garage, k % 2 == 0 or is_spawn, [1, -1, 1, 0, -1, 1][k % 6], rng, is_spawn or k % 4 == 2)
 		door_w = h.L(Vector3(w * 0.24, 0, 0))
+	var c1: Vector3 = h.L(Vector3(-w * 0.5 - 6.6, 0, -d - 5.0))
+	var c2: Vector3 = h.L(Vector3(w * 0.5 + 6.6, 0, 3.0))
+	no_grass.append(Rect2(Vector2(minf(c1.x, c2.x), minf(c1.z, c2.z)), Vector2(absf(c2.x - c1.x), absf(c2.z - c1.z))))
+	no_grass.append(Rect2(Vector2(door_w.x - 0.9, minf(walk_edge, door_w.z)), Vector2(1.8, absf(walk_edge - door_w.z))))
 	# front walk from sidewalk to the porch, driveway to the garage
 	var a: float = minf(walk_edge, door_w.z)
 	var b2: float = maxf(walk_edge, door_w.z)
@@ -162,7 +168,7 @@ func _lot(x: float, front_z: float, yaw: float, side: int, siding: String, k: in
 	# mailbox at the curb
 	var mb := Vector3(x + 6.0, 0, walk_edge + float(side) * 0.0)
 	geo.box("wood", mb + Vector3(0, 0.55, float(-side) * 0.3), Vector3(0.1, 1.1, 0.1), 0.0, false)
-	geo.box("metal_black", mb + Vector3(0, 1.2, float(-side) * 0.3), Vector3(0.25, 0.25, 0.5), 0.0, true)
+	geo.rbox("metal_black", mb + Vector3(0, 1.2, float(-side) * 0.3), Vector3(0.25, 0.25, 0.5), 0.0, 0.08, true, true)
 	# front lawn tree + bushes
 	if k % 3 != 2:
 		Nature.tree(geo, Vector3(x + 8.5 + rng.randf_range(-1, 1), 0, (walk_edge + front_z) * 0.5 + rng.randf_range(-1, 1)), rng.randf_range(0.85, 1.15), rng, "leaves" if k % 2 == 0 else "leaves_b")
@@ -263,9 +269,9 @@ func _trampoline(c: Vector3) -> void:
 
 func _car(p: Vector3, yaw: float, mat: String) -> void:
 	var b := Basis(Vector3.UP, yaw)
-	geo.box(mat, p + Vector3(0, 0.7, 0), Vector3(1.8, 0.7, 4.3), yaw, true)
-	geo.box(mat, p + b * Vector3(0, 1.3, -0.2), Vector3(1.6, 0.55, 2.2), yaw, true)
-	geo.box("glass", p + b * Vector3(0, 1.32, -0.2), Vector3(1.62, 0.42, 2.0), yaw, false)
+	geo.rbox(mat, p + Vector3(0, 0.72, 0), Vector3(1.8, 0.7, 4.3), yaw, 0.16, true, false)
+	geo.rbox(mat, p + b * Vector3(0, 1.3, -0.2), Vector3(1.6, 0.55, 2.2), yaw, 0.14, true, false)
+	geo.rbox("glass", p + b * Vector3(0, 1.32, -0.2), Vector3(1.63, 0.42, 2.0), yaw, 0.12, false, false)
 	geo.box("metal_grey", p + b * Vector3(0, 0.45, 2.15), Vector3(1.8, 0.18, 0.1), yaw, false)
 	geo.box("metal_grey", p + b * Vector3(0, 0.45, -2.15), Vector3(1.8, 0.18, 0.1), yaw, false)
 	for wx in [-0.85, 0.85]:
@@ -365,3 +371,75 @@ func _edge_trees() -> void:
 	for i in 40:
 		var p := Vector3(rng.randf_range(-115, 75), 0, (1.0 if i % 2 else -1.0) * rng.randf_range(52.0, 100.0))
 		Nature.tree(geo, p, rng.randf_range(1.0, 1.4), rng, "leaves" if i % 3 else "leaves_b")
+
+
+# ------------------------------------------------------------------- grass
+
+## Tufts of grass blades over the lawns (instanced, drawn only near you).
+func _grass() -> void:
+	var tuft := _tuft_mesh()
+	var cell: float = 24.0
+	var mat: Material = geo.mats["grassblades"]
+	var r := RandomNumberGenerator.new()
+	r.seed = 99
+	for cx in range(-6, 5):
+		for cz in range(-6, 6):
+			var x0: float = float(cx) * cell
+			var z0: float = float(cz) * cell
+			var crect := Rect2(Vector2(x0, z0), Vector2(cell, cell))
+			var rects: Array[Rect2] = []
+			for rc: Rect2 in no_grass:
+				if rc.intersects(crect):
+					rects.append(rc)
+			var xfs: Array[Transform3D] = []
+			var n: int = int(cell * cell * 1.8)
+			for i in n:
+				var p := Vector2(x0 + r.randf() * cell, z0 + r.randf() * cell)
+				if p.length() > Config.WORLD_RADIUS + 6.0:
+					continue
+				if absf(p.y) < STREET_W * 0.5 + 3.2 and p.x < CREEK_X - 3.0:
+					continue
+				if absf(p.x - CREEK_X) < 4.2 or (absf(p.y) < 2.0 and p.x > CREEK_X - 6.0):
+					continue
+				var bad: bool = false
+				for rc: Rect2 in rects:
+					if rc.has_point(p):
+						bad = true
+						break
+				if bad:
+					continue
+				var s: float = r.randf_range(0.7, 1.3)
+				xfs.append(Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3(s, s * r.randf_range(0.8, 1.3), s)), Vector3(p.x - x0 - cell * 0.5, 0.0, p.y - z0 - cell * 0.5)))
+			if xfs.is_empty():
+				continue
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = tuft
+			mm.instance_count = xfs.size()
+			for i in xfs.size():
+				mm.set_instance_transform(i, xfs[i])
+			var mmi := MultiMeshInstance3D.new()
+			mmi.multimesh = mm
+			mmi.material_override = mat
+			mmi.position = Vector3(x0 + cell * 0.5, 0, z0 + cell * 0.5)
+			mmi.visibility_range_end = 26.0
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(mmi)
+
+
+func _tuft_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var w: float = 0.17
+	var hgt: float = 0.17
+	for k in 3:
+		var a: float = PI * float(k) / 3.0
+		var d := Vector3(cos(a), 0, sin(a)) * w
+		var n := Vector3(-sin(a), 0.6, cos(a)).normalized()
+		var q := [[-d, Vector2(0, 1), 0.8], [d, Vector2(1, 1), 0.8], [d + Vector3(0, hgt, 0), Vector2(1, 0), 1.05], [-d + Vector3(0, hgt, 0), Vector2(0, 0), 1.05]]
+		for i: int in [0, 1, 2, 0, 2, 3]:
+			st.set_normal(Vector3.UP * 0.7 + n * 0.3)
+			st.set_color(Color(q[i][2], q[i][2], q[i][2]))
+			st.set_uv(q[i][1])
+			st.add_vertex(q[i][0])
+	return st.commit()
