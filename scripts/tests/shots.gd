@@ -35,7 +35,8 @@ func _ready() -> void:
 		main.owner_menu.press_button("speed")
 		main.owner_menu.toggle_menu()
 		main.owner_menu.toggle_menu()
-		p.camera.rotation.x = -0.2
+		p.camera.rotation.x = -0.45
+		p.left_hand.position = Vector3(-0.12, 0.55, -0.42)
 		await _shot("owner_menu")
 		main.owner_menu.set_unlocked(false)
 	if _want("hands"):

@@ -22,7 +22,7 @@ const MODS: Array = [
 	["summon", "SUMMON MONSTER", false], ["tp_island", "TP SNOW ISLAND", false],
 	["tp_town", "TP TOWN", false], ["tp_black", "TP BLACK HOUSE", false],
 	["tp_forest", "TP FOREST", false], ["tp_hole", "TP VORTEX HOLE", false],
-	["tp_dream", "TP DREAMCORE", false], ["lock", "LOCK OWNER", false],
+	["tp_dream", "TP DREAMCORE", false], ["lock", "LOCK MENU", false],
 ]
 
 var main = null
@@ -173,7 +173,7 @@ func _build_keypad(pos: Vector3, yaw: float) -> void:
 		var k := _boxm(head, Vector3(0.054, 0.046, 0.016), p, key_mat)
 		_label(k, layout[i], Vector3(0, 0, 0.0085), 40, Color(0.08, 0.08, 0.09))
 		_keys.append({"label": layout[i], "local": p, "node": k, "face": head})
-	_label(head, "OWNER", Vector3(0, -0.16, 0.008), 22, Color(0.55, 0.57, 0.6))
+	_label(head, "FREE RAT", Vector3(0, -0.16, 0.008), 22, Color(0.55, 0.57, 0.6))
 
 
 func _refresh_display() -> void:
@@ -239,7 +239,7 @@ func _build_panel() -> void:
 	var w: float = cols * bw + (cols + 1) * gap
 	var h: float = rows * (bh + gap) + gap + 0.05
 	_boxm(_panel, Vector3(w, h, 0.012), Vector3(0, -h * 0.5 + 0.025, -0.008), _mat(Color(0.05, 0.055, 0.07), 0.2, 0.6))
-	_label(_panel, "OWNER MENU", Vector3(0, 0.0, 0.001), 30, Color(1.0, 0.82, 0.35))
+	_label(_panel, "FREE RAT MENU", Vector3(0, 0.0, 0.001), 30, Color(1.0, 0.82, 0.35))
 	for i in MODS.size():
 		var m: Array = MODS[i]
 		var cx: int = i % cols
@@ -257,16 +257,26 @@ func toggle_menu() -> void:
 	menu_open = not menu_open
 	_panel.visible = menu_open
 	if menu_open:
-		# float it in front of the head, a little low, tilted toward the eyes
-		var cam: Node3D = main.player.camera
-		var f: Vector3 = -cam.transform.basis.z
-		f.y = 0.0
-		f = f.normalized() if f.length() > 0.01 else Vector3.FORWARD
-		_panel.position = cam.position + f * 0.42 + Vector3(0, -0.12, 0)
-		_panel.basis = Basis.looking_at(f, Vector3.UP)       # -Z away from you, so the face (+Z) looks at you
-		_panel.rotate_object_local(Vector3.RIGHT, deg_to_rad(-20.0))
+		_follow_hand()
 	_beep.pitch_scale = 1.2
 	_beep.play()
+
+
+## The menu rides on your left hand: it floats just above the back of the hand and turns to face
+## your eyes, so you can read it wherever the hand is. Poke it with your right hand.
+const PANEL_SCALE := 0.6
+
+
+func _follow_hand() -> void:
+	var p = main.player
+	var cam: Vector3 = p.camera.global_position
+	var hand: Vector3 = (p.fists[0] as Node3D).global_position
+	var pos: Vector3 = hand + Vector3.UP * 0.36 + (cam - hand).normalized() * 0.03     # its top edge; it hangs down to just above the hand
+	var away: Vector3 = pos - cam
+	if away.length() < 0.05:
+		away = -p.camera.global_transform.basis.z
+	var up: Vector3 = Vector3.UP if absf(away.normalized().y) < 0.95 else p.camera.global_transform.basis.y
+	_panel.global_transform = Transform3D(Basis.looking_at(away, up).scaled(Vector3.ONE * PANEL_SCALE), pos)
 
 
 func press_button(id: String) -> void:
@@ -365,9 +375,14 @@ func _process(delta: float) -> void:
 	if p == null or not is_instance_valid(p):
 		return
 	var near_pad: bool = _keypad.is_visible_in_tree() and p.camera.global_position.distance_to(_keypad.global_position) < 4.0
+	if menu_open:
+		_follow_hand()
 	for i in 2:
 		var hit = null
 		if menu_open:
+			if i == 0:
+				_down[i] = null
+				continue          # the menu is on the left hand: only the right hand presses it
 			hit = _poke(_btns, Vector2(0.075, 0.021), i)
 			if hit != null and _down[i] == null:
 				press_button(hit["id"])
