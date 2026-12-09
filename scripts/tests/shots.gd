@@ -38,6 +38,19 @@ func _ready() -> void:
 		p.camera.rotation.x = -0.2
 		await _shot("owner_menu")
 		main.owner_menu.set_unlocked(false)
+	if _want("hands"):
+		main.go_town(false)
+		p.teleport_to(Vector2(-20, 0), -PI * 0.5)
+		p.camera.rotation.x = -0.25
+		p.left_hand.position = Vector3(-0.32, 0.5, -0.45)
+		p.right_hand.position = Vector3(0.3, 0.62, -0.5)
+		p.right_hand.rotation = Vector3(0.0, 0.0, -1.2)
+		p.set("debug_curl", [1.0, 0.0])
+		await _shot("hands_grip")
+		p.set("debug_curl", [0.0, 1.0])
+		p.left_hand.rotation = Vector3(1.2, 0.0, 0.0)
+		await _shot("hands_grip2")
+		p.set("debug_curl", null)
 	if _want("town"):
 		main.go_town(false)
 		p.camera.rotation.x = 0.0

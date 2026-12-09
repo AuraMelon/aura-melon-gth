@@ -8,3 +8,9 @@
   chaser, the swirling vortex hole and tunnel ride, the Dreamcore hills (sky panorama included), the
   owner keypad and menu are all original, generated geometry and textures. The vortex ride and the
   Dreamcore hills take loose inspiration from the mood of Fearing Gorilla VR; no assets are copied.
+
+## Player arms model
+- "Gilla vr player model OFFICIAL" by jlozano0137 (https://sketchfab.com/3d-models/gilla-vr-player-model-official-f0a78397f2904d43ab702384c9ff2513),
+  licensed CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/). Used for the player's arms:
+  only the arms are kept (torso, head and eyes removed) and they are posed by the game's IK.
+  File: models/player_arms_gilla.glb.

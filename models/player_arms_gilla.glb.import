@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bguwmnltrqlct"
-path="res://.godot/imported/player_arms.glb-c06f8d6958677929e5ecc327b5492545.scn"
+uid="uid://34htmamldn6f"
+path="res://.godot/imported/player_arms_gilla.glb-61fc6ea0ef1302e3aaa1f234ceec0e59.scn"
 
 [deps]
 
-source_file="res://models/player_arms.glb"
-dest_files=["res://.godot/imported/player_arms.glb-c06f8d6958677929e5ecc327b5492545.scn"]
+source_file="res://models/player_arms_gilla.glb"
+dest_files=["res://.godot/imported/player_arms_gilla.glb-61fc6ea0ef1302e3aaa1f234ceec0e59.scn"]
 
 [params]
 

@@ -38,6 +38,7 @@ var _last_offset: float = 0.0
 var _calib_t: float = 0.0
 var _yaw: float = 0.0
 var _curl: Array[float] = [0.0, 0.0]
+var debug_curl = null            # renders/tests: force the finger curl
 var _was_touching: Array[bool] = [false, false]
 var _tap_cd: Array[float] = [0.0, 0.0]       # Gorilla Tag style: a hand can only tap again after a short cooldown
 const TAP_COOLDOWN := 0.15
@@ -86,7 +87,8 @@ func _ready() -> void:
 		add_child(f)
 		fists.append(f)
 	arms = PlayerArms.new()
-	if not arms.build(self, "res://models/player_arms.glb"):
+	arms.keep_materials = true           # the model's own fur texture
+	if not arms.build(self, "res://models/player_arms_gilla.glb"):
 		arms = null
 
 
@@ -508,5 +510,7 @@ func _update_arms() -> void:
 		var target: float = 0.0
 		if xr_active:
 			target = clampf(((left_hand if i == 0 else right_hand) as XRController3D).get_float("grip"), 0.0, 1.0)
+		if debug_curl != null:
+			target = float(debug_curl[i])
 		_curl[i] = move_toward(_curl[i], target, 0.2)
 	arms.update(self, _yaw, _curl)

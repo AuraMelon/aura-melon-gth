@@ -1,19 +1,23 @@
 extends RefCounted
-## The player's teal arms (models/player_arms.glb). Two-bone IK puts each hand exactly on the
-## (possibly surface-stuck) hand follower, the hand takes the controller's rotation and the fingers
-## curl with the grip button. The model faces +Z while the player faces -Z, so the model's +X side
-## ("R") is the player's LEFT arm.
+## The player's arms: a skinned model (only its arms are kept). Two-bone IK puts each hand exactly
+## on the (possibly surface-stuck) hand follower, the hand takes the controller's rotation and the
+## fingers curl with the grip button. The model faces +Z while the player faces -Z, so the model's
+## +X side is the player's LEFT arm. Bone names are matched loosely ("upper_arm_R", "upperarm_L_07",
+## "forearm"/"lowerarm", "index_1"/"index1"...), so any similar humanoid arm rig works.
 
-const PALM := 0.038              # wrist -> palm centre (the controller grip sits in the palm)
+var PALM := 0.038                # wrist -> palm centre (the controller grip sits in the palm)
 const MAX_STRETCH := 1.3
-const FINGERS := ["index", "middle"]
 
 var node: Node3D = null
 var sk: Skeleton3D = null
 var bi: Dictionary = {}
 var rest_g: Dictionary = {}
 var shoulder_drop: Vector3 = Vector3(0.0, 0.26, 0.05)   # model origin -> eyes, in model space
-
+var names: Dictionary = {}       # canonical name ("upperarm" + side) -> real bone name
+var sides: Array = ["R", "L"]    # bone-name side for [player left, player right]
+var fingers: Array = []
+var keep_materials: bool = false
+var curl_sign: float = 1.0
 
 func build(parent: Node3D, path: String) -> bool:
 	var scene: PackedScene = load(path) as PackedScene
@@ -26,9 +30,42 @@ func build(parent: Node3D, path: String) -> bool:
 	if found.is_empty():
 		return false
 	sk = found[0] as Skeleton3D
+	var re := RegEx.new()
+	re.compile("_?\\d+$")
+	# skeleton space -> model space (imported files often wrap the rig in rotated/scaled nodes)
+	var k := Transform3D()
+	var nd: Node = sk
+	while nd != null and nd != node:
+		if nd is Node3D:
+			k = (nd as Node3D).transform * k
+		nd = nd.get_parent()
+	k.basis = k.basis.orthonormalized()
 	for i in sk.get_bone_count():
-		bi[sk.get_bone_name(i)] = i
-		rest_g[sk.get_bone_name(i)] = sk.get_bone_global_rest(i)
+		var n: String = sk.get_bone_name(i)
+		bi[n] = i
+		rest_g[n] = k * sk.get_bone_global_rest(i)
+		var cn: String = re.sub(n, "").replace("_", "").to_lower().replace("lowerarm", "forearm")
+		names[cn] = n
+	# which side is the player's left: the one whose shoulder sits on the model's +X
+	if names.has("upperarml") and names.has("upperarmr"):
+		var lx: float = (rest_g[names["upperarml"]] as Transform3D).origin.x
+		sides = ["L", "R"] if lx > 0.0 else ["R", "L"]
+	for f in ["index", "middle", "ring", "pinkie", "pinky"]:
+		if names.has(f + "1" + sides[0].to_lower()):
+			fingers.append(f)
+	# palm centre: halfway from the wrist to the knuckles of this model's hand
+	if fingers.size() > 0:
+		var hr: Transform3D = rest_g[N("hand" + sides[0])]
+		var kr: Transform3D = rest_g[N(fingers[0] + "1" + sides[0])]
+		PALM = clampf(hr.origin.distance_to(kr.origin) * 0.5, 0.02, 0.08)
+	# eyes (if the rig has them) tell us where the camera sits
+	if names.has("eyel") and names.has("eyer"):
+		shoulder_drop = ((rest_g[names["eyel"]] as Transform3D).origin + (rest_g[names["eyer"]] as Transform3D).origin) * 0.5
+	if keep_materials:
+		for m in node.find_children("*", "MeshInstance3D", true, false):
+			(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			(m as MeshInstance3D).extra_cull_margin = 2.0
+		return true
 	var fur := ShaderMaterial.new()
 	fur.shader = load("res://shaders/fur.gdshader")
 	fur.set_shader_parameter("fur", load("res://textures/fur.png"))
@@ -50,6 +87,10 @@ func update(rig: Node3D, yaw: float, curl: Array) -> void:
 		_solve_arm(rig, i, float(curl[i]))
 
 
+func N(cn: String) -> String:
+	return names.get(cn.to_lower(), cn)
+
+
 func _set_bone(name: String, rot: Basis, scl: float) -> void:
 	var i: int = bi[name]
 	sk.set_bone_pose_rotation(i, rot.orthonormalized().get_rotation_quaternion())
@@ -65,7 +106,7 @@ func _curl_bone(name: String, ang: float) -> void:
 
 
 func _solve_arm(rig: Node3D, i: int, g: float) -> void:
-	var sfx: String = "R" if i == 0 else "L"
+	var sfx: String = sides[i]
 	var side_x: float = 1.0 if i == 0 else -1.0
 	var k: float = -1.0 if i == 0 else 1.0                        # hand chirality
 	var m: Basis = node.transform.basis
@@ -74,9 +115,9 @@ func _solve_arm(rig: Node3D, i: int, g: float) -> void:
 	var fg: Vector3 = -cb.z                                       # fingers point where the controller points
 	var th: Vector3 = cb.y                                        # thumb on top
 	var bt: Basis = m.inverse() * Basis(th, fg, th.cross(fg) * k)
-	var hand_rest: Transform3D = rest_g["hand_" + sfx]
+	var hand_rest: Transform3D = rest_g[N("hand" + sfx)]
 	var d_r: Vector3 = hand_rest.basis.y.normalized()
-	var th_r: Vector3 = (rest_g["thumb_1_" + sfx] as Transform3D).origin - hand_rest.origin
+	var th_r: Vector3 = (rest_g[N("thumb1" + sfx)] as Transform3D).origin - hand_rest.origin
 	th_r = (th_r - d_r * th_r.dot(d_r)).normalized()
 	var bm: Basis = Basis(th_r, d_r, th_r.cross(d_r) * k)
 	var rot: Basis = (bt * bm.transposed()).orthonormalized()
@@ -84,8 +125,8 @@ func _solve_arm(rig: Node3D, i: int, g: float) -> void:
 	var fing_dir: Vector3 = bh.y.normalized()
 	var wrist: Vector3 = inv * (rig.fists[i].position) - fing_dir * PALM
 
-	var ua_r: Transform3D = rest_g["upper_arm_" + sfx]
-	var fa_r: Transform3D = rest_g["forearm_" + sfx]
+	var ua_r: Transform3D = rest_g[N("upperarm" + sfx)]
+	var fa_r: Transform3D = rest_g[N("forearm" + sfx)]
 	var s_pt: Vector3 = ua_r.origin
 	var l1: float = (fa_r.origin - s_pt).length()
 	var l2: float = (hand_rest.origin - fa_r.origin).length()
@@ -110,9 +151,9 @@ func _solve_arm(rig: Node3D, i: int, g: float) -> void:
 	if dist > a1 + a2:
 		wrist_pt = s_pt + dir * (a1 + a2)
 
-	var sh_b: Basis = (rest_g["shoulder_" + sfx] as Transform3D).basis
+	var sh_b: Basis = (rest_g[N("shoulder" + sfx)] as Transform3D).basis
 	var bu: Basis = Basis(Quaternion(ua_r.basis.y.normalized(), (elbow - s_pt).normalized())) * ua_r.basis
-	_set_bone("upper_arm_" + sfx, sh_b.transposed() * bu, st)
+	_set_bone(N("upperarm" + sfx), sh_b.transposed() * bu, st)
 	var fy: Vector3 = (wrist_pt - elbow).normalized()
 	var bf: Basis = Basis(Quaternion(fa_r.basis.y.normalized(), fy)) * fa_r.basis
 	# Roll the forearm with the hand (like the two forearm bones do) so turning your hand twists
@@ -124,16 +165,16 @@ func _solve_arm(rig: Node3D, i: int, g: float) -> void:
 		var qa: Quaternion = bf.orthonormalized().get_rotation_quaternion()
 		var qb: Quaternion = twisted.get_rotation_quaternion()
 		bf = Basis(qa.slerp(qb, 0.8))
-	_set_bone("forearm_" + sfx, bu.transposed() * bf, 1.0)
-	_set_bone("hand_" + sfx, bf.transposed() * bh, 1.0 / st)
+	_set_bone(N("forearm" + sfx), bu.transposed() * bf, 1.0)
+	_set_bone(N("hand" + sfx), bf.transposed() * bh, 1.0 / st)
 
 	var palm_n: Vector3 = th_r.cross(d_r) * k
 	var sgn: float = signf(palm_n.dot(hand_rest.basis.z))
 	if sgn == 0.0:
 		sgn = 1.0
 	var amts: Array = [0.8, 1.1, 0.9]
-	for f in FINGERS:
+	for f in fingers:
 		for j in 3:
-			_curl_bone("%s_%d_%s" % [f, j + 1, sfx], float(amts[j]) * g * sgn)
+			_curl_bone(N("%s%d%s" % [f, j + 1, sfx]), float(amts[j]) * g * sgn * curl_sign)
 	for j in 3:
-		_curl_bone("thumb_%d_%s" % [j + 1, sfx], 0.45 * g * sgn)
+		_curl_bone(N("thumb%d%s" % [j + 1, sfx]), 0.45 * g * sgn * curl_sign)
