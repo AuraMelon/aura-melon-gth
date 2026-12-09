@@ -48,7 +48,7 @@ func build(_parent: Node3D, center: Vector3) -> void:
 	_shed(Vector2(38, -29), deg_to_rad(-125.0))
 	_bench(Vector2(-6.5, 12.5), deg_to_rad(200.0))
 	geo.commit(self, true)
-	spawn = c + Vector3(0.0, height(0, 0), 0.0)
+	spawn = c + Vector3(1.8, height(1.8, 8.6), 8.6)      # ankle-deep at the edge of the pond
 	_add_sky_light()
 
 

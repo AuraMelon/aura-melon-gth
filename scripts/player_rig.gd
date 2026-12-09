@@ -50,6 +50,7 @@ var _head_ok: bool = false       # _last_head is valid (false right after a tele
 var noclip: bool = false         # owner menu
 var fly: bool = false            # owner menu
 var gravity_scale: float = 1.0   # owner menu (low gravity)
+var ground_fn: Callable = Callable()   # height of solid terrain at (x, z) - nothing can go under it
 var _shape := SphereShape3D.new()
 var _sweep_shape := SphereShape3D.new()
 var _q := PhysicsShapeQueryParameters3D.new()
@@ -236,6 +237,17 @@ func gorilla_step(delta: float, locals: Array) -> void:
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 	loco.space = space
 	var hands: Array = [global_transform * (locals[0] as Vector3), global_transform * (locals[1] as Vector3)]
+	if ground_fn.is_valid():
+		# A heightmap is only a skin: keep hands (and where they are stuck) on top of it, never under.
+		for i in 2:
+			var h: Vector3 = hands[i]
+			var g: float = ground_fn.call(h.x, h.z)
+			if h.y < g:
+				hands[i] = Vector3(h.x, g, h.z)
+			var f: Vector3 = loco._last_hand[i]
+			var gf: float = ground_fn.call(f.x, f.z) + Config.HAND_RADIUS
+			if f.y < gf:
+				loco._last_hand[i] = Vector3(f.x, gf, f.z)
 	_tracked_world = [hands[0], hands[1]]
 	var before_xz := Vector2(global_position.x, global_position.z)
 	var move: Vector3 = loco.step(delta, global_position, camera.global_position, hands)

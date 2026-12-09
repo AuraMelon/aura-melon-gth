@@ -54,12 +54,9 @@ func window_front(x: float, y: float, zf: float, w: float, h: float, lit: bool, 
 	lbox(trim_mat, Vector3(x - w * 0.5 - t * 0.5, y, zf + 0.06), Vector3(t, h, 0.12), false)
 	lbox(trim_mat, Vector3(x + w * 0.5 + t * 0.5, y, zf + 0.06), Vector3(t, h, 0.12), false)
 	lrbox(trim_mat, Vector3(x, y - h * 0.5 - 0.04, zf + 0.09), Vector3(w + 2 * t + 0.12, 0.08, 0.18), 0.02, false)  # sill
-	lbox(trim_mat, Vector3(x, y - h * 0.5 - 0.11, zf + 0.04), Vector3(w + 2 * t - 0.04, 0.06, 0.08), false)       # apron
 	# sashes: a thick meeting rail and slim muntins
 	lbox(trim_mat, Vector3(x, y + h * 0.02, zf + 0.04), Vector3(w, 0.06, 0.05), false)
 	lbox(trim_mat, Vector3(x, y, zf + 0.03), Vector3(0.035, h, 0.03), false)
-	for fy in [0.26, -0.24]:
-		lbox(trim_mat, Vector3(x, y + h * fy, zf + 0.03), Vector3(w, 0.03, 0.03), false)
 	lquad("glass_lit" if lit else "glass", Vector3(x - w * 0.5, y - h * 0.5, zf + 0.005), Vector3(x + w * 0.5, y - h * 0.5, zf + 0.005),
 		Vector3(x + w * 0.5, y + h * 0.5, zf + 0.005), Vector3(x - w * 0.5, y + h * 0.5, zf + 0.005))
 	if shutters:
@@ -67,8 +64,8 @@ func window_front(x: float, y: float, zf: float, w: float, h: float, lit: bool, 
 			var sx: float = x + s * (w * 0.5 + t + 0.22)
 			lbox(shutter_mat, Vector3(sx, y, zf + 0.03), Vector3(0.4, h + 0.1, 0.05), false)
 			# louvre lines and stiles so they read as real shutters
-			for k in range(1, 9):
-				lbox(shutter_mat, Vector3(sx, y - (h + 0.1) * 0.5 + (h + 0.1) * float(k) / 9.0, zf + 0.06), Vector3(0.32, 0.025, 0.025), false)
+			for k in range(1, 5):
+				lbox(shutter_mat, Vector3(sx, y - (h + 0.1) * 0.5 + (h + 0.1) * float(k) / 5.0, zf + 0.06), Vector3(0.32, 0.025, 0.025), false)
 
 
 ## Window on a wall rotated by `rot` (radians) about the local origin of that wall.
@@ -149,7 +146,7 @@ func gable_x(mat: String, x0: float, x1: float, z_front: float, z_back: float, y
 	for side: float in [1.0, -1.0]:
 		var gz: float = (z_front + ov + 0.06) if side > 0.0 else (z_back - ov - 0.06)
 		var gy: float = e0 - th - 0.06
-		geo.cyl(trim_mat, L(Vector3(xa + 0.05, gy, gz)), L(Vector3(xb - 0.05, gy, gz)), 0.065, 0.065, 8, true, false)
+		geo.cyl(trim_mat, L(Vector3(xa + 0.05, gy, gz)), L(Vector3(xb - 0.05, gy, gz)), 0.065, 0.065, 6, true, false)
 		for dx: float in [x0 + 0.25, x1 - 0.25]:
 			var top_p := Vector3(dx, gy - 0.04, gz)
 			var wall_p := Vector3(dx, gy - 0.45, gz - side * (ov - 0.02))

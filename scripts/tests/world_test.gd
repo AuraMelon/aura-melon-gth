@@ -109,12 +109,23 @@ func _ready() -> void:
 	await _frames(10)
 	var dc = main.dreamcore
 	_check(main.place == main.Place.DREAM, "you can reach Dreamcore")
-	_check(p.ground_h < -1.5 and dc.underwater(p.camera.global_position), "you start on the bottom of the pond (ground %.2f)" % p.ground_h)
-	_check(main.world_env.environment == main.env_underwater, "it looks like underwater down there")
+	_check(p.ground_h > -0.6 and not dc.underwater(p.camera.global_position), "you arrive in the shallows at the pond's edge, head above water (ground %.2f)" % p.ground_h)
+	p.teleport_to(Vector2(dc.c.x, dc.c.z))
+	await _frames(10)
+	_check(main.world_env.environment == main.env_underwater, "the middle of the pond is deep and looks like underwater")
+	p.teleport_to(Vector2(dc.spawn.x, dc.spawn.z), PI)
 	p.sim_input = Vector2(0, 1)
-	await _frames(400)
+	await _frames(300)
 	p.sim_input = Vector2.ZERO
-	_check(p.ground_h > 0.0 and main.world_env.environment == main.env_dream, "walked up the sandy slope out of the pond (ground %.2f)" % p.ground_h)
+	_check(p.ground_h > 0.0 and main.world_env.environment == main.env_dream, "walked out of the pond onto the grass (ground %.2f)" % p.ground_h)
+	# a hand shoved under the hills comes back up on top of them (no getting stuck in the ground)
+	p.enabled = false
+	var under: Vector3 = p.to_local(p.camera.global_position + Vector3(0.3, -2.5, -0.3))
+	for i in 4:
+		p.gorilla_step(1.0 / 60.0, [under, Vector3(0.28, 0.45, -0.35)])
+	var fl: Vector3 = p.loco.follower[0]
+	_check(fl.y >= dc.c.y + dc.height(fl.x - dc.c.x, fl.z - dc.c.z) - 0.01, "a hand pushed into the hills stays on top of them")
+	p.enabled = true
 	for spot: Vector2 in [Vector2(20, 30), Vector2(-50, -20), Vector2(60, -10), Vector2(-20, 70)]:
 		p.teleport_to(Vector2(dc.c.x + spot.x, dc.c.z + spot.y))
 		await _frames(20)
@@ -143,7 +154,7 @@ func _ready() -> void:
 	await _frames(10)
 	_check(main.place == main.Place.SLIDING, "stepping into the swirling hole takes you down (place %d)" % main.place)
 	await _frames(560)
-	_check(main.place == main.Place.DREAM and dc.underwater(p.camera.global_position), "the vortex ride lands you in the Dreamcore pond")
+	_check(main.place == main.Place.DREAM and p.camera.global_position.distance_to(dc.spawn) < 2.0, "the vortex ride lands you at the Dreamcore pond")
 
 	# --- the forest chaser: silent, only comes for you inside its radius, and catches
 	var got := [false]
