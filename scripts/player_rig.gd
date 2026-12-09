@@ -45,7 +45,13 @@ var _pending_tp: Array = []         # VR: teleport again once the headset is tra
 var _wait_ground: int = 0
 var _drop_from: float = 60.0
 var _sky: float = 0.0          # frames to wait for the physics world after a teleport
+var _last_head: Vector3 = Vector3.ZERO
+var _head_ok: bool = false       # _last_head is valid (false right after a teleport)
+var noclip: bool = false         # owner menu
+var fly: bool = false            # owner menu
+var gravity_scale: float = 1.0   # owner menu (low gravity)
 var _shape := SphereShape3D.new()
+var _sweep_shape := SphereShape3D.new()
 var _q := PhysicsShapeQueryParameters3D.new()
 var _ray := PhysicsRayQueryParameters3D.new()
 
@@ -136,6 +142,7 @@ func teleport_to(p: Vector2, yaw: float = NAN, from_y: float = NAN, sky: float =
 		ground_h = global_position.y - _base_floor()
 	_sky = sky
 	global_position.y = _floor_y() + sky
+	_head_ok = false
 
 
 func reset_motion() -> void:
@@ -154,6 +161,7 @@ func rotate_about_head(angle: float) -> void:
 	transform = (transform * Transform3D(Basis(), head) * Transform3D(Basis(Vector3.UP, angle), Vector3.ZERO) * Transform3D(Basis(), -head)).orthonormalized()
 	loco.turn(angle)
 	loco.reset_pending()
+	_head_ok = false
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -237,7 +245,10 @@ func gorilla_step(delta: float, locals: Array) -> void:
 	if not (pinned[0] or pinned[1]):
 		_fall(delta)
 		loco.velocity = vel
+	var before_settle: Vector3 = global_position
 	_settle(before_xz)
+	# Corrections (head bumping a wall, stepping a curb) are not pushes: keep them out of the jump.
+	loco.shift(global_position - before_settle)
 	for i in 2:
 		_tap_cd[i] = maxf(0.0, _tap_cd[i] - delta)
 		if pinned[i] and not _was_touching[i] and _tap_cd[i] <= 0.0:
@@ -250,16 +261,31 @@ func gorilla_step(delta: float, locals: Array) -> void:
 
 ## Gravity and air drag while no hand touches anything.
 func _fall(delta: float) -> void:
-	vel.y -= Config.GRAVITY * delta
+	if fly:
+		vel *= maxf(0.0, 1.0 - 3.0 * delta)
+		global_position += vel * delta
+		return
+	vel.y -= Config.GRAVITY * gravity_scale * delta
 	var drag: float = maxf(0.0, 1.0 - Config.AIR_DRAG * delta)
 	vel.x *= drag
 	vel.z *= drag
 	global_position += vel * delta
 
 
-## Head collision + standing: push the head out of walls, find the surface under it and keep the
-## virtual feet on it (stepping up curbs and stairs, blocked by anything taller).
+## Head collision + standing: sweep the head from where it was last frame (it slides along walls
+## instead of tunnelling in and being shoved back out), find the surface under it and keep the
+## virtual feet on it (stepping up curbs and stairs smoothly, sliding along anything taller).
 func _settle(prev_xz: Vector2) -> void:
+	if noclip:
+		_head_ok = false
+		ground_h = _ground_below(camera.global_position)
+		if fly:
+			return
+		if global_position.y < _floor_y():
+			global_position.y = _floor_y()
+			vel.y = maxf(vel.y, 0.0)
+		return
+	_sweep_head()
 	_push_head_out()
 	var head: Vector3 = camera.global_position
 	var feet_y: float = global_position.y - _base_floor()
@@ -271,13 +297,41 @@ func _settle(prev_xz: Vector2) -> void:
 			g = above
 			global_position.y = g + _base_floor()
 	if g > feet_y + Config.STEP_UP and g > ground_h + 0.05:
-		# Too tall to step onto: the body stops at the ledge.
-		global_position.x = prev_xz.x
-		global_position.z = prev_xz.y
-		g = _ground_below(camera.global_position)
+		# Too tall to step onto: slide along the ledge (keep whichever axis is still free).
+		var now := Vector2(global_position.x, global_position.z)
+		var ok: bool = false
+		for cand: Vector2 in [Vector2(prev_xz.x, now.y), Vector2(now.x, prev_xz.y)]:
+			global_position.x = cand.x
+			global_position.z = cand.y
+			var g2: float = _ground_below(camera.global_position)
+			if g2 <= feet_y + Config.STEP_UP or g2 <= ground_h + 0.05:
+				g = g2
+				ok = true
+				if cand.x == prev_xz.x:
+					vel.x = 0.0
+				else:
+					vel.z = 0.0
+				break
+		if not ok:
+			global_position.x = prev_xz.x
+			global_position.z = prev_xz.y
+			g = _ground_below(camera.global_position)
+			vel.x = 0.0
+			vel.z = 0.0
+		loco.velocity = vel
 	ground_h = g
-	if global_position.y < _floor_y():
-		global_position.y = _floor_y()
+	var fy: float = _floor_y()
+	if fly:
+		if global_position.y < fy:
+			global_position.y = fy
+	elif global_position.y < fy:
+		var under: float = fy - global_position.y
+		if under > 0.05 and vel.y > -1.5:
+			# Stepping up a curb or a stair: rise quickly but not in one frame (no jolt).
+			var dt: float = get_process_delta_time()
+			global_position.y += minf(under, maxf(under * minf(1.0, 16.0 * dt), 1.5 * dt))
+		else:
+			global_position.y = fy
 		if vel.y < 0.0:
 			vel.y = 0.0
 			loco.velocity.y = 0.0
@@ -290,8 +344,57 @@ func _settle(prev_xz: Vector2) -> void:
 	if off.length() > bound_radius:
 		var fixed: Vector2 = bound_center + off.normalized() * bound_radius
 		global_position += Vector3(fixed.x - c.x, 0.0, fixed.y - c.z)
+	_last_head = camera.global_position
+	_head_ok = true
 
 
+## Sweep the head sphere from last frame's spot to where it is now; stop at the first wall and
+## slide the rest of the way along it. Velocity into the wall is dropped (no sticking, no bounce).
+func _sweep_head() -> void:
+	if not _head_ok:
+		return
+	var now: Vector3 = camera.global_position
+	var m: Vector3 = now - _last_head
+	if m.length() < 0.0005 or m.length() > 3.0:
+		return
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	_sweep_shape.radius = Config.HEAD_RADIUS * 0.97
+	_q.shape = _sweep_shape
+	_q.collision_mask = 1
+	var start: Vector3 = _last_head
+	var target: Vector3 = now
+	for it in 3:
+		var mv: Vector3 = target - start
+		if mv.length() < 0.0005:
+			break
+		_q.transform = Transform3D(Basis(), start)
+		_q.motion = mv
+		var res: PackedFloat32Array = space.cast_motion(_q)
+		if res.size() < 2 or res[0] >= 1.0:
+			start = target
+			break
+		var stop: Vector3 = start + mv * res[0]
+		# the wall's normal at the stop point
+		_q.transform = Transform3D(Basis(), stop + mv.normalized() * 0.01)
+		_q.motion = Vector3.ZERO
+		var info: Dictionary = space.get_rest_info(_q)
+		_q.motion = Vector3.ZERO
+		if info.is_empty():
+			start = stop
+			break
+		var n: Vector3 = (info["normal"] as Vector3).normalized()
+		var rest: Vector3 = (target - stop).slide(n)
+		start = stop
+		target = stop + rest
+		var into: float = vel.dot(n)
+		if into < 0.0:
+			vel -= n * into
+			loco.velocity = vel
+	if start.distance_to(now) > 0.0001:
+		global_position += start - now
+
+
+## Backup for anything the sweep missed (the real head leaning into a wall in the room).
 func _push_head_out() -> void:
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 	_shape.radius = Config.HEAD_RADIUS
@@ -309,9 +412,11 @@ func _push_head_out() -> void:
 		var push: float = Config.HEAD_RADIUS - out + 0.002
 		if push <= 0.0:
 			return
-		global_position += n * push
-		if n.y < -0.5 and vel.y > 0.0:
-			vel.y = 0.0     # bumped a ceiling
+		global_position += n * minf(push, 0.12)
+		var into: float = vel.dot(n)
+		if into < 0.0:
+			vel -= n * into       # slide along it instead of pressing into it every frame
+			loco.velocity = vel
 
 
 ## Height of the first surface under point p (a thin body column straight down).
@@ -344,6 +449,7 @@ func _offset() -> float:
 func apply_height_lock() -> void:
 	var off: float = _offset()
 	global_position.y += off - _last_offset
+	loco.shift(Vector3(0.0, off - _last_offset, 0.0))
 	_last_offset = off
 
 

@@ -6,6 +6,7 @@ extends Node3D
 const Geo = preload("res://scripts/world/geo.gd")
 const Mats = preload("res://scripts/world/mats.gd")
 const Nature = preload("res://scripts/world/nature.gd")
+const Vortex = preload("res://scripts/world/vortex.gd")
 
 const RADIUS := 260.0
 const CHUNK := 50.0
@@ -14,20 +15,28 @@ const SEE := 46.0                 # trees beyond this are not drawn (the fog hid
 var center: Vector3
 var spawn: Vector3
 var exit_pos: Vector3             # the portal home
-var slide_top: Vector3 = Vector3.ZERO    # hidden purple slide mouth (to Dreamcore)
-var slide_base: Vector3 = Vector3.ZERO   # ground point under the slide
+var hole_pos: Vector3 = Vector3.ZERO     # the hidden swirling hole down to Dreamcore
 var active: bool = false
 var player = null
 
 signal caught                     # the chaser reached you
 
-const CHASE_SPEED := 3.3
-const HUNT_DELAY := 14.0          # seconds in the forest before it starts hunting
-const CATCH_DIST := 1.5
+# The chaser makes no sound at all. It wanders the dark near you; step inside its radius and it
+# comes for you, fast. Get far enough away and it loses you.
+const ROAM_SPEED := 1.3
+const CHASE_SPEED := 6.2          # you can still outrun it with good arm swings (max 7.5)
+const DETECT_DIST := 15.0         # its radius: come this close and it sees you
+const LOSE_DIST := 34.0
+const HUNT_DELAY := 6.0           # seconds in the forest before it is out there
+const CATCH_DIST := 1.4
 var _chaser: Node3D
 var _chasing: bool = false
+var _present: bool = false
 var _hunt_t: float = 0.0
-var _scream: AudioStreamPlayer3D
+var _lose_t: float = 0.0
+var _roam_to: Vector3 = Vector3.ZERO
+var _stride: float = 0.0
+var frozen: bool = false          # owner menu
 
 var _rng := RandomNumberGenerator.new()
 var _sfx: Dictionary = {}
@@ -52,13 +61,12 @@ func build(c: Vector3) -> void:
 	var ang: float = 2.3
 	exit_pos = c + Vector3(cos(ang) * (RADIUS - 35.0), 0, sin(ang) * (RADIUS - 35.0))
 	var sa: float = 5.1
-	slide_base = c + Vector3(cos(sa) * (RADIUS - 55.0), 0, sin(sa) * (RADIUS - 55.0))
-	slide_top = slide_base + Vector3(0, 1.25, 0)
+	hole_pos = c + Vector3(cos(sa) * (RADIUS - 55.0), 0, sin(sa) * (RADIUS - 55.0))
 	_trees(geo)
 	_exit_portal(geo.mats)
 	_watcher = _make_watcher()
 	_chaser = _make_chaser()
-	_build_slide()
+	_build_hole()
 	_audio()
 	visible = false
 
@@ -112,7 +120,7 @@ func _trees(geo) -> void:
 			var e := Vector2(exit_pos.x - center.x, exit_pos.z - center.z)
 			if p.distance_to(e) < 5.0:
 				continue
-			if p.distance_to(Vector2(slide_base.x - center.x, slide_base.z - center.z)) < 5.5:
+			if p.distance_to(Vector2(hole_pos.x - center.x, hole_pos.z - center.z)) < 5.5:
 				continue
 			var t: int = _rng.randi_range(0, 4)
 			var s: float = _rng.randf_range(0.8, 1.3)
@@ -239,28 +247,22 @@ func _make_watcher() -> Node3D:
 	return w
 
 
-## A hidden purple tube slide, far out among the trees, that drops to Dreamcore.
-func _build_slide() -> void:
+## Far out among the trees: a round concrete lip in the ground with a blue void swirling in it.
+## Step in and you fall through to Dreamcore.
+func _build_hole() -> void:
 	var g = Geo.new(self)
 	Mats.build(g)
-	var base: Vector3 = slide_base
-	# a short helix going into the ground, plus a raised mouth you climb into
-	var prev: Vector3 = base + Vector3(0, 1.4, 0)
-	for i in range(1, 34):
-		var t: float = float(i) / 33.0
-		var a2: float = t * 2.4 * TAU
-		var pq := base + Vector3(cos(a2) * 1.3, 1.4 - t * 3.0, sin(a2) * 1.3)
-		g.cyl("slide_purple", prev, pq, 0.55, 0.55, 10, false, false)
-		prev = pq
-	# the mouth: a ring you reach into
-	g.cyl("slide_purple", base + Vector3(0, 1.0, 0), base + Vector3(0, 1.7, 0), 0.62, 0.6, 12, false, true)
+	Vortex.make_hole(self, g, hole_pos, 1.0, "rock")
+	# a ring of rocks and a fallen log half hiding it
+	for i in 9:
+		var a: float = TAU * float(i) / 9.0 + _rng.randf_range(-0.2, 0.2)
+		var r: float = _rng.randf_range(2.4, 3.6)
+		var s2: float = _rng.randf_range(0.35, 0.8)
+		var p: Vector3 = hole_pos + Vector3(cos(a) * r, 0, sin(a) * r)
+		Nature.blob(g, "rock", p + Vector3(0, s2 * 0.3, 0), Vector3(s2 * 1.3, s2 * 0.7, s2), _rng, p)
+		g.col_box(p + Vector3(0, s2 * 0.3, 0), Vector3(s2 * 1.6, s2 * 0.8, s2 * 1.4))
+	g.cyl("dead_bark", hole_pos + Vector3(-3.5, 0.3, 2.2), hole_pos + Vector3(1.5, 0.35, 3.6), 0.3, 0.24, 8, true, true)
 	g.commit(self, false)
-	var l := OmniLight3D.new()           # a faint purple glow so it can just be found in the dark
-	l.light_color = Color(0.5, 0.25, 0.7)
-	l.light_energy = 0.8
-	l.omni_range = 7.0
-	l.position = base + Vector3(0, 1.4, 0)
-	add_child(l)
 
 
 func _make_chaser() -> Node3D:
@@ -330,15 +332,6 @@ func _audio() -> void:
 	hum.max_distance = 40.0
 	hum.autoplay = true
 	add_child(hum)
-	_scream = AudioStreamPlayer3D.new()
-	var ss: AudioStreamWAV = (load("res://audio/scream.wav") as AudioStreamWAV).duplicate()
-	ss.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	ss.loop_end = ss.data.size() / 2
-	_scream.stream = ss
-	_scream.unit_size = 10.0
-	_scream.max_distance = 80.0
-	_scream.volume_db = 2.0
-	add_child(_scream)
 
 
 func set_active(on: bool, p) -> void:
@@ -353,9 +346,8 @@ func set_active(on: bool, p) -> void:
 	_watcher.visible = false
 	_chaser.visible = false
 	_chasing = false
+	_present = false
 	_hunt_t = 0.0
-	if _scream != null:
-		_scream.stop()
 	_next_sound = 5.0
 	_next_watch = 20.0
 
@@ -371,48 +363,94 @@ func _play_at(n: String, pos: Vector3, db: float) -> void:
 			return
 
 
-## The dark thing that hunts you: after a while it appears and comes for you, screaming. Outrun it
-## to the exit or the slide. If it reaches you it screams in your face and you wake back at the start.
-func _update_chaser(delta: float, head: Vector3, _fwd: Vector3) -> void:
-	if not _chasing:
+## Puts the chaser somewhere out of sight, `dist` metres from the head, roughly behind you.
+func _place_chaser(head: Vector3, fwd: Vector3, dist: float) -> void:
+	var back: Vector3 = (-fwd).rotated(Vector3.UP, _rng.randf_range(-1.2, 1.2))
+	var pos: Vector3 = head + back * dist
+	var off := Vector2(pos.x - center.x, pos.z - center.z)
+	if off.length() > RADIUS - 8.0:
+		off = off.normalized() * (RADIUS - 8.0)
+		pos = center + Vector3(off.x, 0, off.y)
+	pos.y = center.y
+	_chaser.global_position = pos
+	_chaser.visible = true
+	_present = true
+	_chasing = false
+	_roam_to = pos
+
+
+## Owner menu: bring it right in front of you / send it away for a while.
+func summon_chaser(head: Vector3, fwd: Vector3) -> void:
+	_place_chaser(head, -fwd, 9.0)
+
+
+func banish_chaser() -> void:
+	_present = false
+	_chasing = false
+	_chaser.visible = false
+	_hunt_t = -60.0
+
+
+## The dark thing in the woods. Silent. It wanders near you; come inside its radius and it runs at
+## you. If it reaches you, you black out and wake back at the start.
+func _update_chaser(delta: float, head: Vector3, fwd: Vector3) -> void:
+	if not _present:
 		_hunt_t += delta
 		if _hunt_t >= HUNT_DELAY:
-			var a: float = _rng.randf() * TAU
-			var pos: Vector3 = head + Vector3(cos(a), 0, sin(a)) * _rng.randf_range(26.0, 34.0)
-			pos.y = center.y
-			_chaser.global_position = pos
-			_chaser.visible = true
-			_chasing = true
-			if _scream != null:
-				_scream.global_position = pos + Vector3(0, 2.0, 0)
-				_scream.play()
+			_place_chaser(head, fwd, _rng.randf_range(30.0, 40.0))
 		return
-	# chase
+	if frozen:
+		return
 	var cp: Vector3 = _chaser.global_position
-	var to: Vector3 = Vector3(head.x - cp.x, 0.0, head.z - cp.z)
+	var to := Vector3(head.x - cp.x, 0.0, head.z - cp.z)
 	var d: float = to.length()
-	if d > 0.1:
-		cp += to / d * CHASE_SPEED * delta
+	if not _chasing:
+		if d < DETECT_DIST:
+			_chasing = true
+			_lose_t = 0.0
+		elif d > 70.0:
+			_place_chaser(head, fwd, _rng.randf_range(30.0, 40.0))     # you wandered off: it follows, unseen
+			return
+		else:
+			# drift between spots around you, never straight at you
+			if cp.distance_to(_roam_to) < 1.0:
+				var a: float = _rng.randf() * TAU
+				_roam_to = head + Vector3(cos(a), 0, sin(a)) * _rng.randf_range(18.0, 32.0)
+				_roam_to.y = center.y
+			var rv: Vector3 = _roam_to - cp
+			rv.y = 0.0
+			if rv.length() > 0.01:
+				cp += rv.normalized() * ROAM_SPEED * delta
+				_face(cp, cp + rv)
+	if _chasing:
+		if d > 0.1:
+			cp += to / d * CHASE_SPEED * delta
+		_face(cp, Vector3(head.x, cp.y, head.z))
+		if d > LOSE_DIST:
+			_lose_t += delta
+			if _lose_t > 2.5:
+				_chasing = false        # lost you in the trees
+				_roam_to = cp
+		else:
+			_lose_t = 0.0
+		if d < CATCH_DIST and absf(head.y - (center.y + 1.0)) < 2.2:
+			_chasing = false
+			_present = false
+			_chaser.visible = false
+			_hunt_t = 0.0
+			caught.emit()
+			return
 	cp.y = center.y
 	_chaser.global_position = cp
-	_chaser.look_at(Vector3(head.x, cp.y, head.z), Vector3.UP, true)
-	if _scream != null:
-		_scream.global_position = cp + Vector3(0, 2.0, 0)
-	var head_d: float = Vector2(head.x - cp.x, head.z - cp.z).length()
-	if head_d < CATCH_DIST and absf(head.y - (center.y + 1.6)) < 2.0:
-		_chasing = false
-		_chaser.visible = false
-		_hunt_t = -6.0
-		if _scream != null:
-			_scream.stop()
-		caught.emit()
-	elif Vector2(head.x - cp.x, head.z - cp.z).length() > 75.0:
-		# lost you in the trees
-		_chasing = false
-		_chaser.visible = false
-		_hunt_t = 0.0
-		if _scream != null:
-			_scream.stop()
+	# a loping sway while it moves
+	_stride += delta * (9.0 if _chasing else 3.0)
+	_chaser.rotation.z = sin(_stride) * (0.07 if _chasing else 0.03)
+
+
+func _face(from: Vector3, at: Vector3) -> void:
+	var dir := Vector3(at.x - from.x, 0.0, at.z - from.z)
+	if dir.length() > 0.01:
+		_chaser.rotation.y = atan2(dir.x, dir.z)
 
 
 func _process(delta: float) -> void:

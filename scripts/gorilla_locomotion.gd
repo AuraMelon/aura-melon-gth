@@ -75,6 +75,12 @@ func reset_pending() -> void:
 	velocity = Vector3.ZERO
 
 
+## The rig was moved by something that is not a push (height lock, head bumping a wall, stepping
+## up a curb): keep that out of the velocity history so it does not turn into a jump.
+func shift(d: Vector3) -> void:
+	_last_position += d
+
+
 ## Turn about the head (snap turn): rotate the stored velocities with the player.
 func turn(angle: float) -> void:
 	var rot := Basis(Vector3.UP, angle)

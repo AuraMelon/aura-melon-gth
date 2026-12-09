@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dvrufl8m6khfg"
-path="res://.godot/imported/rainbow.png-c8b844e18fa2c9a6f8fe424e2e1d0124.ctex"
+uid="uid://bwa81bhojcjws"
+path="res://.godot/imported/dreamgrass.png-89b5bbaa9771e809af7695c5d98e31c1.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://textures/rainbow.png"
-dest_files=["res://.godot/imported/rainbow.png-c8b844e18fa2c9a6f8fe424e2e1d0124.ctex"]
+source_file="res://textures/dreamgrass.png"
+dest_files=["res://.godot/imported/dreamgrass.png-89b5bbaa9771e809af7695c5d98e31c1.ctex"]
 
 [params]
 

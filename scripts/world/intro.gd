@@ -11,6 +11,8 @@ var center: Vector3
 var hole_r: float = 1.9
 var spawn: Vector3
 var spawn_yaw: float = 0.0
+var keypad_pos: Vector3           # the owner keypad on its post, beside where you land
+var keypad_yaw: float = 0.0
 
 
 func build(parent: Node3D, c: Vector3) -> void:
@@ -79,7 +81,7 @@ func build(parent: Node3D, c: Vector3) -> void:
 		var r: float = rng.randf_range(5.0, 14.0)
 		var s: float = rng.randf_range(0.4, 1.0)
 		var p: Vector3 = c + Vector3(cos(a) * r, 0, sin(a) * r)
-		if p.distance_to(c + Vector3(0, 0, 9.0)) < 3.5:
+		if p.distance_to(c + Vector3(0, 0, 9.0)) < 3.5 or p.distance_to(c + Vector3(2.6, 0, 7.4)) < 2.0:
 			continue
 		Nature.blob(geo, "snow", p + Vector3(0, s * 0.3, 0), Vector3(s * 1.3, s * 0.7, s), rng, p)
 		geo.col_box(p + Vector3(0, s * 0.3, 0), Vector3(s * 1.8, s * 1.0, s * 1.5))
@@ -87,6 +89,9 @@ func build(parent: Node3D, c: Vector3) -> void:
 	_glow()
 	spawn = c + Vector3(0, 0, 9.0)
 	spawn_yaw = 0.0
+	keypad_pos = c + Vector3(2.6, 0, 7.4)
+	var to_spawn: Vector3 = spawn - keypad_pos
+	keypad_yaw = atan2(to_spawn.x, to_spawn.z)
 
 
 func _glow() -> void:

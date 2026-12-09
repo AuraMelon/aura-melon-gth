@@ -15,10 +15,12 @@ const F2 := F1 + STORY     # upstairs floor
 const TOP := F2 + 2.9      # attic floor / ceiling of the upstairs
 const T := 0.2             # outer wall thickness
 const DOOR_X := 2.9
-const STAIR_X0 := 4.55     # stairs run along the right wall, rising toward the back
-const STAIR_Z0 := -0.45
-const STEPS := 15
-const RUN := 0.28
+const STAIR_X0 := 4.3      # stairs run along the right wall, rising toward the back
+const STAIR_Z0 := -1.1     # a proper landing at the foot (not jammed against the front wall)
+const STAIR_GAP := 0.08    # a skirt board between the steps and the side wall
+const STEPS := 14
+const RUN := 0.265
+const HOLE_FRONT := -0.85  # the stairwell opening upstairs starts here
 
 var geo
 var h                       # Houses helper (local -> world, windows, roof)
@@ -200,41 +202,85 @@ func _upstairs_floor() -> void:
 	# slab with an opening above the stairs
 	box("plaster", Vector3((-hx + STAIR_X0) * 0.5, F2 - 0.1, -D * 0.5), Vector3(STAIR_X0 + hx, 0.2, D - 2 * T))
 	box("plaster", Vector3((STAIR_X0 + hx) * 0.5, F2 - 0.1, (hole_z + (-D + T)) * 0.5), Vector3(hx - STAIR_X0, 0.2, hole_z + D - T))
+	box("plaster", Vector3((STAIR_X0 + hx) * 0.5, F2 - 0.1, (HOLE_FRONT - T) * 0.5), Vector3(hx - STAIR_X0, 0.2, -T - HOLE_FRONT))
 	box("floor_wood", Vector3((-hx + STAIR_X0) * 0.5, F2 + 0.005, -D * 0.5), Vector3(STAIR_X0 + hx, 0.01, D - 2 * T), false)
 	box("floor_wood", Vector3((STAIR_X0 + hx) * 0.5, F2 + 0.005, (hole_z + (-D + T)) * 0.5), Vector3(hx - STAIR_X0, 0.01, hole_z + D - T), false)
-	# banister along the opening
-	var z0: float = -T
+	box("floor_wood", Vector3((STAIR_X0 + hx) * 0.5, F2 + 0.005, (HOLE_FRONT - T) * 0.5), Vector3(hx - STAIR_X0, 0.01, -T - HOLE_FRONT), false)
+	# banister around the opening: along its open side and across its front edge
+	var z0: float = HOLE_FRONT
 	var z1: float = hole_z
-	box("furn_wood", Vector3(STAIR_X0 - 0.04, F2 + 0.95, (z0 + z1) * 0.5), Vector3(0.08, 0.08, z0 - z1))
-	var n: int = 16
+	rb("furn_wood", Vector3(STAIR_X0 - 0.04, F2 + 0.95, (z0 + z1) * 0.5), Vector3(0.08, 0.07, z0 - z1 + 0.08), 0.015)
+	geo.col_box(h.L(Vector3(STAIR_X0 - 0.04, F2 + 0.5, (z0 + z1) * 0.5)), Vector3(0.08, 1.0, z0 - z1))
+	var n: int = 13
 	for i in n + 1:
 		var z: float = z0 + (z1 - z0) * float(i) / float(n)
-		box("trim", Vector3(STAIR_X0 - 0.04, F2 + 0.47, z), Vector3(0.04, 0.94, 0.04), false)
+		rb("trim", Vector3(STAIR_X0 - 0.04, F2 + 0.47, z), Vector3(0.035, 0.94, 0.035), 0.008, false)
+	rb("furn_wood", Vector3((STAIR_X0 + hx) * 0.5, F2 + 0.95, HOLE_FRONT - 0.04), Vector3(hx - STAIR_X0 + 0.08, 0.07, 0.08), 0.015)
+	geo.col_box(h.L(Vector3((STAIR_X0 + hx) * 0.5, F2 + 0.5, HOLE_FRONT - 0.04)), Vector3(hx - STAIR_X0, 1.0, 0.08))
+	for i in 4:
+		var x: float = STAIR_X0 + (hx - STAIR_X0) * float(i + 1) / 5.0
+		rb("trim", Vector3(x, F2 + 0.47, HOLE_FRONT - 0.04), Vector3(0.035, 0.94, 0.035), 0.008, false)
+	for q in [[STAIR_X0 - 0.04, HOLE_FRONT - 0.04], [STAIR_X0 - 0.04, hole_z]]:
+		rb("furn_wood", Vector3(q[0], F2 + 0.55, q[1]), Vector3(0.1, 1.1, 0.1), 0.02, false)
 	lights.append({"pos": h.L(Vector3(2.0, TOP - 0.35, -3.0)), "color": Color(1.0, 0.78, 0.5), "energy": 1.2, "range": 7.0})
 
 
 func _stairs() -> void:
 	var rise: float = STORY / float(STEPS)
-	var x1: float = W * 0.5 - T
+	var x1: float = W * 0.5 - T - STAIR_GAP
+	var xm: float = (STAIR_X0 + x1) * 0.5
+	var sw: float = x1 - STAIR_X0
 	for k in STEPS:
 		var top: float = F1 + rise * float(k + 1)
 		var za: float = STAIR_Z0 - RUN * float(k)
 		var zb: float = STAIR_Z0 - RUN * float(k + 1) - (0.1 if k == STEPS - 1 else 0.0)
-		box("furn_wood", Vector3((STAIR_X0 + x1) * 0.5, (F1 + top) * 0.5, (za + zb) * 0.5), Vector3(x1 - STAIR_X0, top - F1, za - zb))
-	# a handrail on the open side
-	var a := Vector3(STAIR_X0 + 0.05, F1 + 0.9, STAIR_Z0)
-	var b := Vector3(STAIR_X0 + 0.05, F2 + 0.9, STAIR_Z0 - RUN * float(STEPS))
-	geo.cyl("furn_wood", h.L(a), h.L(b), 0.03, 0.03, 6, false, false)
-	for k in range(0, STEPS, 3):
+		# the riser block (collision) and a tread with a rounded nosing that overhangs a little
+		box("furn_wood", Vector3(xm, (F1 + top - 0.035) * 0.5, (za + zb) * 0.5), Vector3(sw - 0.04, top - 0.035 - F1, za - zb), false)
+		rb("floor_wood", Vector3(xm, top - 0.0175, (za + zb) * 0.5 + 0.02), Vector3(sw, 0.035, za - zb + 0.04), 0.012, false)
+		geo.col_box(h.L(Vector3(xm, (F1 + top) * 0.5, (za + zb) * 0.5)), Vector3(sw, top - F1, za - zb))
+	# skirt boards: one against the wall, one (the stringer) on the open side
+	var zt: float = STAIR_Z0 - RUN * float(STEPS)
+	_sloped_board("trim", x1, x1 + STAIR_GAP, STAIR_Z0 + 0.05, zt, F1 + 0.02, F2, 0.32)
+	_sloped_board("furn_wood", STAIR_X0 - 0.06, STAIR_X0, STAIR_Z0 + 0.05, zt, F1 + 0.02, F2, 0.34)
+	# handrails: on the open side on posts, and a wall rail on brackets
+	var a2 := Vector3(STAIR_X0 + 0.03, F1 + 0.95, STAIR_Z0 + 0.1)
+	var b2 := Vector3(STAIR_X0 + 0.03, F2 + 0.95, zt)
+	geo.cyl("furn_wood", h.L(a2), h.L(b2), 0.035, 0.035, 10, true, false)
+	geo.col_capsule(h.L(a2), h.L(b2), 0.04)
+	rb("furn_wood", Vector3(STAIR_X0 + 0.03, F1 + 0.55, STAIR_Z0 + 0.1), Vector3(0.11, 1.1, 0.11), 0.02)
+	lathe("furn_wood", Vector3(STAIR_X0 + 0.03, F1 + 1.1, STAIR_Z0 + 0.1), [Vector2(0.0, 0.0), Vector2(0.07, 0.0), Vector2(0.07, 0.03), Vector2(0.04, 0.06), Vector2(0.05, 0.1), Vector2(0.0, 0.13)], 12)
+	for k in range(1, STEPS, 2):
 		var z: float = STAIR_Z0 - RUN * (float(k) + 0.5)
 		var y: float = F1 + rise * float(k + 1)
-		box("trim", Vector3(STAIR_X0 + 0.05, y + 0.45, z), Vector3(0.04, 0.9, 0.04), false)
+		var rail_y: float = F1 + 0.95 + (F2 - F1) * (STAIR_Z0 - z) / (STAIR_Z0 - zt)
+		rb("trim", Vector3(STAIR_X0 + 0.03, (y + rail_y) * 0.5, z), Vector3(0.035, rail_y - y, 0.035), 0.008, false)
+	var a3 := Vector3(x1 - 0.06, F1 + 0.9, STAIR_Z0 - 0.2)
+	var b3 := Vector3(x1 - 0.06, F2 + 0.9, zt + 0.2)
+	geo.cyl("chrome", h.L(a3), h.L(b3), 0.022, 0.022, 8, true, false)
+	for t in [0.15, 0.5, 0.85]:
+		var p: Vector3 = a3.lerp(b3, t)
+		rb("chrome", Vector3(x1 - 0.03, p.y, p.z), Vector3(0.06, 0.02, 0.02), 0.006, false)
+
+
+## A board sloping up along the stairs (local x0..x1 thick), bottom edge from (za, ya) to (zb, yb).
+func _sloped_board(mat: String, x0: float, x1: float, za: float, zb: float, ya: float, yb: float, hh: float) -> void:
+	var c: Array = []
+	for x: float in [x0, x1]:
+		c.append([h.L(Vector3(x, ya, za)), h.L(Vector3(x, yb, zb)), h.L(Vector3(x, yb + hh, zb)), h.L(Vector3(x, ya + hh, za))])
+	var l: Array = c[0]
+	var r: Array = c[1]
+	geo.quad(mat, l[1], l[0], l[3], l[2])
+	geo.quad(mat, r[0], r[1], r[2], r[3])
+	geo.quad(mat, l[3], r[3], r[2], l[2])
+	geo.quad(mat, l[0], l[1], r[1], r[0])
+	geo.quad(mat, l[0], r[0], r[3], l[3])
+	geo.quad(mat, r[1], l[1], l[2], r[2])
 
 
 func _interior_walls() -> void:
 	var yt: float = TOP
 	# upstairs: wall A across the house with the bathroom and back-bedroom doors
-	wall_x("plaster", -5.5, 0.12, -W * 0.5 + T, W * 0.5 - T - 1.35, F2, yt, [[-4.4, -3.4, F2 + 2.2], [0.6, 1.6, F2 + 2.2]])
+	wall_x("plaster", -5.5, 0.12, -W * 0.5 + T, STAIR_X0 - 0.15, F2, yt, [[-4.4, -3.4, F2 + 2.2], [0.6, 1.6, F2 + 2.2]])
 	# wall B between the front bedroom and the hallway, wall C between bathroom and back bedroom
 	wall_z("plaster", 0.0, 0.12, -5.44, -T, F2, yt, [[-3.4, -2.4, F2 + 2.2]])
 	wall_z("plaster_dark", -1.5, 0.12, -D + T, -5.56, F2, yt)

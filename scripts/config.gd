@@ -23,3 +23,4 @@ const INTRO_CENTER := Vector3(0.0, 0.0, 600.0)
 const FOREST_CENTER := Vector3(0.0, 0.0, -1500.0)
 
 const DREAM_CENTER := Vector3(1500.0, 0.0, 0.0)
+const TUNNEL_CENTER := Vector3(-1500.0, 0.0, 0.0)

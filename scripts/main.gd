@@ -11,6 +11,8 @@ const Intro = preload("res://scripts/world/intro.gd")
 const Props = preload("res://scripts/world/props.gd")
 const Forest = preload("res://scripts/world/forest.gd")
 const Dreamcore = preload("res://scripts/world/dreamcore.gd")
+const Vortex = preload("res://scripts/world/vortex.gd")
+const OwnerMenu = preload("res://scripts/owner_menu.gd")
 
 enum Place { INTRO, FALLING, TOWN, FOREST, WARPING, DREAM, SLIDING }
 
@@ -20,6 +22,8 @@ var town = null
 var intro = null
 var forest = null
 var dreamcore = null
+var tunnel = null
+var owner_menu = null
 var place: int = Place.INTRO
 
 var world_env: WorldEnvironment
@@ -28,6 +32,8 @@ var env_dusk: Environment
 var env_indoor: Environment
 var env_forest: Environment
 var env_dream: Environment
+var env_underwater: Environment
+var env_tunnel: Environment
 var sun: DirectionalLight3D
 var moon: DirectionalLight3D
 var _fade_quad: MeshInstance3D
@@ -60,6 +66,10 @@ func _ready() -> void:
 	dreamcore.name = "Dreamcore"
 	add_child(dreamcore)
 	dreamcore.build(self, Config.DREAM_CENTER)
+	dreamcore.set_active(false)
+	tunnel = Vortex.new()
+	tunnel.build_tunnel(self, Config.TUNNEL_CENTER)
+	tunnel.root.visible = false
 	forest.caught.connect(_on_forest_caught)
 
 	player = PlayerRig.new()
@@ -69,11 +79,18 @@ func _ready() -> void:
 	_build_overlay()
 	_build_audio()
 	_build_motes()
+	owner_menu = OwnerMenu.new()
+	owner_menu.name = "OwnerMenu"
+	owner_menu.main = self
+	add_child(owner_menu)
+	owner_menu.setup(intro.keypad_pos, intro.keypad_yaw)
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	if "--town" in args:
 		go_town(false)
 	elif "--forest" in args:
 		go_forest(false)
+	elif "--dream" in args:
+		go_dream(false)
 	else:
 		go_intro()
 	print("Startup built in %d ms" % (Time.get_ticks_msec() - t0))
@@ -89,10 +106,6 @@ func _ready() -> void:
 		var g = load("res://scripts/tests/gorilla_test.gd").new()
 		g.main = self
 		add_child(g)
-	if "--dreamshot" in args:
-		var d = load("res://scripts/tests/dreamshot.gd").new()
-		d.main = self
-		add_child(d)
 
 
 func _init_xr() -> bool:
@@ -189,19 +202,59 @@ func _build_environment() -> void:
 	env_forest.fog_light_color = Color(0.03, 0.036, 0.05)
 	env_forest.fog_light_energy = 1.0
 	env_forest.fog_density = 0.065
+	# Dreamcore: a saturated blue sky of round clouds, bright soft light, a dreamy haze and bloom.
 	env_dream = Environment.new()
-	env_dream.background_mode = Environment.BG_COLOR
-	env_dream.background_color = Color(0.03, 0.05, 0.07)
+	var dsky := Sky.new()
+	var pano := PanoramaSkyMaterial.new()
+	pano.panorama = load("res://textures/dreamsky.png")
+	pano.energy_multiplier = 1.1
+	dsky.sky_material = pano
+	env_dream.background_mode = Environment.BG_SKY
+	env_dream.sky = dsky
 	env_dream.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env_dream.ambient_light_color = Color(0.5, 0.65, 0.75)
-	env_dream.ambient_light_energy = 0.5
+	env_dream.ambient_light_color = Color(0.72, 0.84, 1.0)
+	env_dream.ambient_light_energy = 0.55
 	env_dream.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env_dream.tonemap_exposure = 0.95
 	env_dream.fog_enabled = true
-	env_dream.fog_light_color = Color(0.08, 0.12, 0.16)
-	env_dream.fog_density = 0.022
+	env_dream.fog_light_color = Color(0.62, 0.8, 1.0)
+	env_dream.fog_density = 0.0022
+	env_dream.fog_sky_affect = 0.15
 	env_dream.glow_enabled = true
-	env_dream.glow_intensity = 0.5
-	env_dream.glow_bloom = 0.15
+	env_dream.glow_intensity = 0.55
+	env_dream.glow_strength = 1.1
+	env_dream.glow_bloom = 0.12
+	env_dream.glow_hdr_threshold = 1.0
+	env_dream.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	env_dream.adjustment_enabled = true
+	env_dream.adjustment_saturation = 1.25
+	env_dream.adjustment_brightness = 1.0
+	# Under the pond: murky turquoise, you can just see the sandy bottom.
+	env_underwater = Environment.new()
+	env_underwater.background_mode = Environment.BG_COLOR
+	env_underwater.background_color = Color(0.22, 0.52, 0.55)
+	env_underwater.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env_underwater.ambient_light_color = Color(0.55, 0.85, 0.85)
+	env_underwater.ambient_light_energy = 0.9
+	env_underwater.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env_underwater.fog_enabled = true
+	env_underwater.fog_light_color = Color(0.25, 0.55, 0.57)
+	env_underwater.fog_density = 0.16
+	env_underwater.fog_sky_affect = 1.0
+	# The vortex tunnel ride.
+	env_tunnel = Environment.new()
+	env_tunnel.background_mode = Environment.BG_COLOR
+	env_tunnel.background_color = Color(0.0, 0.0, 0.02)
+	env_tunnel.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env_tunnel.ambient_light_color = Color(0.45, 0.6, 0.55)
+	env_tunnel.ambient_light_energy = 0.45
+	env_tunnel.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env_tunnel.fog_enabled = true
+	env_tunnel.fog_light_color = Color(0.05, 0.12, 0.12)
+	env_tunnel.fog_density = 0.025
+	env_tunnel.glow_enabled = true
+	env_tunnel.glow_intensity = 0.8
+	env_tunnel.glow_bloom = 0.1
 
 	sun = DirectionalLight3D.new()
 	sun.name = "Sun"
@@ -230,6 +283,8 @@ func _use_env(kind: String) -> void:
 		"dusk": world_env.environment = env_dusk
 		"forest": world_env.environment = env_forest
 		"dream": world_env.environment = env_dream
+		"underwater": world_env.environment = env_underwater
+		"tunnel": world_env.environment = env_tunnel
 	var day: bool = kind == "day" or kind == "indoor"
 	sun.visible = day
 	moon.visible = kind == "dusk" or kind == "forest"
@@ -350,6 +405,7 @@ func _on_tap(_i: int, strength: float, pos: Vector3) -> void:
 
 func go_intro() -> void:
 	place = Place.INTRO
+	_leave_dream()
 	_use_env("dusk")
 	_ambience.stop()
 	forest.set_active(false, player)
@@ -366,6 +422,7 @@ func go_town(fade: bool = true) -> void:
 ## Arrive in the town at p (also used coming back from the forest, into the black house).
 func _enter_town(p: Vector2, yaw: float, fade: bool, flash: Color = Color(1.0, 0.95, 0.8), from_y: float = NAN) -> void:
 	place = Place.TOWN
+	_leave_dream()
 	_use_env("day")
 	forest.set_active(false, player)
 	_ambience.play()
@@ -386,6 +443,7 @@ func _enter_town(p: Vector2, yaw: float, fade: bool, flash: Color = Color(1.0, 0
 ## Through the toilet: the dark forest.
 func go_forest(fade: bool = true) -> void:
 	place = Place.FOREST
+	_leave_dream()
 	_use_env("forest")
 	_ambience.stop()
 	forest.set_active(true, player)
@@ -402,49 +460,87 @@ func go_forest(fade: bool = true) -> void:
 		tw.tween_callback(func() -> void: _fade_quad.visible = false)
 
 
-## Arrive in Dreamcore (bottom of the purple slide).
+func _leave_dream() -> void:
+	if _dream_music.playing:
+		_dream_music.stop()
+	dreamcore.set_active(false)
+	dreamcore.hide_title()
+	tunnel.root.visible = false
+
+
+## Surface in Dreamcore: you come up from the bottom of the pond among the hills.
 func go_dream(fade: bool = true) -> void:
 	place = Place.DREAM
+	tunnel.root.visible = false
+	dreamcore.set_active(true)
 	_use_env("dream")
 	_ambience.stop()
 	forest.set_active(false, player)
-	_dream_music.play()
-	player.bound_center = Vector2(dreamcore.spawn.x, dreamcore.spawn.z)
-	player.bound_radius = 60.0
+	if not _dream_music.playing:
+		_dream_music.play()
+	player.bound_center = Vector2(dreamcore.c.x, dreamcore.c.z)
+	player.bound_radius = 98.0
 	player.reset_motion()
-	player.teleport_to(Vector2(dreamcore.spawn.x, dreamcore.spawn.z), 0.0)
+	player.teleport_to(Vector2(dreamcore.spawn.x, dreamcore.spawn.z), PI)
+	dreamcore.show_title(player.camera)
 	if fade:
 		_fade_quad.visible = true
-		_fade_mat.albedo_color = Color(0.45, 0.2, 0.62, 1.0)
+		_fade_mat.albedo_color = Color(0.75, 0.97, 0.95, 1.0)
 		var tw: Tween = create_tween()
-		tw.tween_property(_fade_mat, "albedo_color:a", 0.0, 1.8)
+		tw.tween_property(_fade_mat, "albedo_color:a", 0.0, 1.6)
 		tw.tween_callback(func() -> void: _fade_quad.visible = false)
 
 
-func ride_slide(from: Vector3) -> void:
+## Puts the player's head at world point p (rides, owner teleports).
+func _head_to(p: Vector3) -> void:
+	player.global_position += p - player.camera.global_position
+
+
+## Turn the rig so the player looks along dir (horizontal).
+func _face(dir: Vector3) -> void:
+	var f: Vector3 = -player.camera.global_transform.basis.z
+	f.y = 0.0
+	dir.y = 0.0
+	if f.length() < 0.01 or dir.length() < 0.01:
+		return
+	player.rotate_about_head(f.normalized().signed_angle_to(dir.normalized(), Vector3.UP))
+
+
+## Into the swirling hole: drop down the blue vortex, slide along the concrete shaft, come out in
+## Dreamcore (or, from the shed in Dreamcore, back home in the backyard).
+func ride_vortex(to_dream: bool) -> void:
 	if place == Place.SLIDING:
 		return
 	place = Place.SLIDING
 	player.enabled = false
+	forest.set_active(false, player)
+	dreamcore.set_active(false)
+	tunnel.root.visible = true
+	_use_env("tunnel")
 	_whoosh.play()
+	_fade_quad.visible = true
+	_fade_mat.albedo_color = Color(0.02, 0.06, 0.45, 1.0)
+	_head_to(tunnel.top)
 	var tw: Tween = create_tween()
-	var prev: Vector3 = player.global_position
-	for i in range(1, 11):
-		var t: float = float(i) / 10.0
-		var ang: float = t * 3.0 * TAU
-		var pz := Vector3(from.x + cos(ang) * 1.6, from.y - t * 9.0, from.z + sin(ang) * 1.6)
-		tw.tween_method(_ride_to, prev, pz, 0.22)
-		prev = pz
+	tw.tween_property(_fade_mat, "albedo_color:a", 0.0, 0.35)
+	tw.parallel().tween_method(_head_to, tunnel.top, tunnel.column_bottom, 2.6).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(_fade_mat, "albedo_color", Color(0.7, 0.95, 0.9, 1.0), 0.22)
+	tw.tween_callback(func() -> void:
+		_head_to(tunnel.shaft_start)
+		_face(Vector3(0, 0, 1))
+		_whoosh.play())
+	tw.tween_property(_fade_mat, "albedo_color:a", 0.0, 0.35)
+	tw.parallel().tween_method(_head_to, tunnel.shaft_start, tunnel.shaft_end, 4.4).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.tween_property(_fade_mat, "albedo_color:a", 1.0, 0.5)
 	tw.tween_callback(func() -> void:
 		player.enabled = true
-		_warp(Color(0.45, 0.2, 0.62), func() -> void: go_dream(true)))
+		if to_dream:
+			go_dream(true)
+		else:
+			_enter_town(Vector2(town.spawn.x, town.spawn.z), town.spawn_yaw, true, Color(0.7, 0.95, 0.9)))
 
 
-func _ride_to(pos: Vector3) -> void:
-	player.global_position = pos
-
-
-## The forest chaser caught you: black-out scream, wake back at the forest entrance.
+## The forest chaser caught you: silent black-out, wake back at the forest entrance.
 func _on_forest_caught() -> void:
 	if place != Place.FOREST:
 		return
@@ -501,13 +597,16 @@ func _process(_delta: float) -> void:
 		elif _hand_or_head_near(forest.exit_pos + Vector3(0, 1.4, 0), 0.9, 1.3):
 			_warp(Color(0.3, 0.6, 1.0), func() -> void:
 				_enter_town(Vector2(town.black.return_spawn.x, town.black.return_spawn.z), town.black.return_yaw, true, Color(0.3, 0.6, 1.0), town.black.return_spawn.y + 1.2))
-		elif forest.slide_base != Vector3.ZERO and Vector2(head.x - forest.slide_base.x, head.z - forest.slide_base.z).length() < 1.3 and head.y < forest.slide_base.y + 3.6:
-			ride_slide(forest.slide_top)
+		elif Vector2(head.x - forest.hole_pos.x, head.z - forest.hole_pos.z).length() < 0.95 and head.y < forest.hole_pos.y + 2.5:
+			ride_vortex(true)
 	elif place == Place.DREAM:
-		if head.y < -20.0:
+		if head.y < dreamcore.c.y - 20.0:
 			go_dream(false)
-		elif _hand_or_head_near(dreamcore.exit_pos, 1.0, 1.3):
-			_dream_music.stop()
-			_warp(Color(0.3, 0.6, 1.0), func() -> void: go_forest(true))
+		else:
+			var want: Environment = env_underwater if dreamcore.underwater(head) else env_dream
+			if world_env.environment != want:
+				world_env.environment = want
+			if Vector2(head.x - dreamcore.exit_pos.x, head.z - dreamcore.exit_pos.z).length() < 0.55 and head.y < dreamcore.exit_pos.y + 2.0:
+				ride_vortex(false)
 
 

@@ -174,18 +174,62 @@ void fragment() {
 	gb.cull_mode = BaseMaterial3D.CULL_DISABLED
 	gb.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP
 	add.call("grassblades", gb, 1.0)
-	# --- Dreamcore ---
-	add.call("mosaic", _std("mosaic", Color(1, 1, 1), 0.25, 0.1), 1.0)
-	add.call("mosaic_ceil", _std("mosaic", Color(0.85, 0.92, 0.95), 0.3), 1.2)
-	add.call("clouds", _std("clouds", Color(1, 1, 1), 0.9), 4.5)
-	add.call("whitetile", _std("whitetile", Color(1, 1, 1), 0.3), 1.5)
-	add.call("ceiltile", _std("ceiltile", Color(1, 1, 1), 0.85), 1.2)
-	add.call("pillar", _std("", Color(0.95, 0.96, 0.97), 0.4), 1.0)
-	add.call("pillar_band", _std("mosaic", Color(0.9, 1.0, 1.0), 0.3), 0.6)
-	add.call("rainbow", _std("rainbow", Color(1, 1, 1), 0.4), 1.0)
-	add.call("slide_red", _std("", Color(0.75, 0.12, 0.1), 0.35), 1.0)
-	add.call("slide_purple", _std("", Color(0.45, 0.2, 0.62), 0.35), 1.0)
-	add.call("planter", _std("", Color(0.9, 0.9, 0.92), 0.5), 1.0)
+	# --- Dreamcore (rolling hills) and the vortex tunnel ---
+	add.call("boards", _std("boards", Color(1, 1, 1), 0.95), 1.4)
+	add.call("boards_dark", _std("boards", Color(0.62, 0.62, 0.64), 0.95), 1.4)
+	add.call("picket", _std("", Color(0.93, 0.93, 0.9), 0.8), 1.0)
+	add.call("tower_metal", _std("concrete", Color(0.78, 0.8, 0.82), 0.6, 0.3), 2.0)
+	add.call("tower_tank", _std("concrete", Color(0.86, 0.88, 0.9), 0.5, 0.25), 3.0)
+	add.call("wire", _std("", Color(0.05, 0.05, 0.05), 0.6), 1.0)
+	add.call("insulator", _std("", Color(0.55, 0.75, 0.6), 0.2), 1.0)
+	add.call("shaft", _std("concrete", Color(0.66, 0.72, 0.62), 0.95), 2.2)
+	add.call("shaft_floor", _std("concrete", Color(0.5, 0.56, 0.5), 0.95), 2.2)
+	var strip := _std("", Color(0.6, 1.0, 0.9), 0.4)
+	strip.emission_enabled = true
+	strip.emission = Color(0.45, 1.0, 0.85)
+	strip.emission_energy_multiplier = 2.2
+	add.call("strip_light", strip, 1.0)
+	var vortex := ShaderMaterial.new()
+	var vs := Shader.new()
+	vs.code = """shader_type spatial;
+render_mode unshaded, cull_disabled;
+// A hole into a swirling blue void: spiral arms wind into a black centre.
+void fragment() {
+	vec2 p = UV * 2.0 - 1.0;
+	float r = length(p);
+	if (r > 1.0) discard;
+	float a = atan(p.y, p.x);
+	float arms = sin(a * 3.0 + log(r + 0.03) * 7.0 + TIME * 3.5);
+	float band = smoothstep(-0.4, 0.9, arms);
+	vec3 deep = vec3(0.0, 0.015, 0.2);
+	vec3 blue = vec3(0.04, 0.16, 0.95);
+	vec3 c = mix(deep, blue, band);
+	c += vec3(0.25, 0.4, 0.9) * band * smoothstep(0.45, 0.95, r) * 0.35;
+	c *= smoothstep(0.03, 0.55, r);
+	c *= mix(1.0, 0.45, smoothstep(0.86, 1.0, r));
+	ALBEDO = c * 1.5;
+}
+"""
+	vortex.shader = vs
+	add.call("vortex", vortex, 1.0)
+	var vwall := ShaderMaterial.new()
+	var vws := Shader.new()
+	vws.code = """shader_type spatial;
+render_mode unshaded, cull_disabled, fog_disabled;
+// The inside of the vortex tube you fall through: blue spiral bands streaming past.
+void fragment() {
+	float u = UV.x;            // 0..1 around
+	float v = UV.y;            // along the tube
+	float s = sin((u * 3.0 + v * 2.2 + TIME * 1.4) * 6.2831);
+	float s2 = sin((u * 5.0 - v * 1.3 - TIME * 0.7) * 6.2831);
+	float band = smoothstep(-0.3, 0.9, s * 0.7 + s2 * 0.3);
+	vec3 c = mix(vec3(0.0, 0.02, 0.22), vec3(0.06, 0.2, 1.0), band);
+	c += vec3(0.4, 0.55, 1.0) * pow(max(s, 0.0), 8.0) * 0.5;
+	ALBEDO = c * 1.35;
+}
+"""
+	vwall.shader = vws
+	add.call("vortex_wall", vwall, 1.0)
 	add.call("monster_skin", _std("", Color(0.02, 0.02, 0.025), 1.0), 1.0)
 	var water := ShaderMaterial.new()
 	var sh := Shader.new()
@@ -205,6 +249,22 @@ void fragment() {
 """
 	water.shader = sh
 	add.call("water", water, 1.0)
-	var dark_water := water.duplicate()
-	add.call("pool_water", water, 1.0)
-	add.call("dark_water", dark_water, 1.0)
+	# the Dreamcore pond: clear, bright turquoise, sand showing through (seen from above and below)
+	var pond := ShaderMaterial.new()
+	var pss := Shader.new()
+	pss.code = """shader_type spatial;
+render_mode blend_mix, cull_disabled, depth_draw_always;
+void fragment() {
+	vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float t = TIME;
+	vec3 n = normalize(vec3(sin(wp.x * 1.7 + t * 1.1) * 0.06 + sin(wp.z * 2.9 - t * 1.6) * 0.04, 1.0, cos(wp.z * 1.3 + t * 0.9) * 0.06));
+	NORMAL = (VIEW_MATRIX * vec4(FRONT_FACING ? n : -n, 0.0)).xyz;
+	ALBEDO = FRONT_FACING ? vec3(0.25, 0.75, 0.82) : vec3(0.35, 0.8, 0.85);
+	ROUGHNESS = 0.05;
+	METALLIC = 0.1;
+	ALPHA = FRONT_FACING ? 0.55 : 0.7;
+}
+"""
+	pond.shader = pss
+	add.call("pond_water", pond, 1.0)
+	add.call("sand", _std("dirt", Color(1.35, 1.25, 1.0), 1.0), 2.5)

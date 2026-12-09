@@ -19,6 +19,11 @@ func _frames(n: int) -> void:
 
 func _ready() -> void:
 	await _frames(3)
+	if OS.get_environment("OWNERONLY") != "":
+		await _owner_test()
+		print("WORLDTEST " + ("PASS" if _fails == 0 else "FAIL"))
+		get_tree().quit()
+		return
 	var p = main.player
 	# --- intro: spawn on snow, the hole drops you into the town
 	_check(main.place == main.Place.INTRO and p.camera.global_position.y > 15.0, "the game starts high in the sky above the snowy island")
@@ -70,7 +75,7 @@ func _ready() -> void:
 	var hd: Vector3 = p.camera.global_position
 	_check(bh.contains(hd) and absf(p.ground_h - 0.5) < 0.05, "walked in through the open front door (ground %.2f)" % p.ground_h)
 	_check(main.world_env.environment == main.env_indoor, "it is darker inside")
-	var st: Vector3 = bh.h.L(Vector3(5.2, 0, -0.2))
+	var st: Vector3 = bh.h.L(Vector3(5.0, 0, -0.55))
 	p.teleport_to(Vector2(st.x, st.z), bh.h.yaw, 1.6)
 	p.sim_input = Vector2(0, 1)
 	await _frames(200)
@@ -99,52 +104,103 @@ func _ready() -> void:
 	p.teleport_to(Vector2(ex.x, ex.z))
 	await _frames(100)
 	_check(main.place == main.Place.TOWN and bh.contains(p.camera.global_position) and absf(p.ground_h - 3.4) < 0.06, "the blue portal in the forest takes you back upstairs in the black house")
-	# --- Dreamcore: slide down, rooms are solid, the exit sends you back
+	# --- Dreamcore: you surface in the pond, the hills are solid, the shed hole takes you home
 	main.go_dream(false)
 	await _frames(10)
 	var dc = main.dreamcore
 	_check(main.place == main.Place.DREAM, "you can reach Dreamcore")
-	_check(absf(p.ground_h) < 0.4, "standing on the Dreamcore floor (ground %.2f)" % p.ground_h)
-	for spot: Array in [[Vector2(dc.c.x, dc.c.z), "pillar room A"], [Vector2(dc.c.x + 10.2, dc.c.z + 17.0), "red-slide room B"], [Vector2(dc.c.x + 16.5, dc.c.z + 46.0), "cloud room C"]]:
-		p.teleport_to(spot[0])
-		await _frames(30)
-		_check(absf(p.ground_h) < 0.6, "%s floor is solid (ground %.2f)" % [spot[1], p.ground_h])
-	# the pillars are climbable: push a hand onto one
-	p.teleport_to(Vector2(dc.c.x - 4.5, dc.c.z - 4.5 - 1.2))
+	_check(p.ground_h < -1.5 and dc.underwater(p.camera.global_position), "you start on the bottom of the pond (ground %.2f)" % p.ground_h)
+	_check(main.world_env.environment == main.env_underwater, "it looks like underwater down there")
+	p.sim_input = Vector2(0, 1)
+	await _frames(400)
+	p.sim_input = Vector2.ZERO
+	_check(p.ground_h > 0.0 and main.world_env.environment == main.env_dream, "walked up the sandy slope out of the pond (ground %.2f)" % p.ground_h)
+	for spot: Vector2 in [Vector2(20, 30), Vector2(-50, -20), Vector2(60, -10), Vector2(-20, 70)]:
+		p.teleport_to(Vector2(dc.c.x + spot.x, dc.c.z + spot.y))
+		await _frames(20)
+		var want: float = dc.height(spot.x, spot.y)
+		_check(absf(p.ground_h - want) < 0.25, "the hills are solid at %s (ground %.2f, hill %.2f)" % [spot, p.ground_h, want])
+	var tw: Vector3 = dc.tower_pos
+	p.teleport_to(Vector2(tw.x + 3.3, tw.z), NAN, tw.y + 30.0)
+	await _frames(30)
+	_check(p.ground_h > tw.y + 12.5, "you can stand on the water tower's balcony (ground %.2f)" % (p.ground_h - tw.y))
+	var sd: Vector3 = dc.shed_door
+	p.teleport_to(Vector2(sd.x, sd.z))
+	await _frames(10)
+	_check(p.ground_h > -1.0, "the shed's yard is walkable")
+	var ex2: Vector3 = dc.exit_pos
+	p.teleport_to(Vector2(ex2.x, ex2.z), NAN, ex2.y + 2.0)
 	await _frames(20)
-	_check(true, "walked to a pillar")
-	# exit doorway back to the forest
-	p.teleport_to(Vector2(dc.exit_pos.x, dc.exit_pos.z - 1.0))
-	await _frames(120)
-	_check(main.place == main.Place.FOREST or main.place == main.Place.WARPING, "the Dreamcore exit returns you to the forest")
+	_check(main.place == main.Place.SLIDING, "the hole in the shed floor pulls you in (place %d)" % main.place)
+	await _frames(560)
+	_check(main.place == main.Place.TOWN, "and drops you back home in the town (place %d)" % main.place)
 
-	# --- the forest slide rides you down to Dreamcore
+	# --- the hidden hole in the forest drops you through the vortex into Dreamcore
 	main.go_forest(false)
 	await _frames(10)
-	var sld: Vector3 = main.forest.slide_base
-	p.teleport_to(Vector2(sld.x, sld.z))
-	var tries := 0
-	while main.place == main.Place.FOREST and tries < 20:
-		p.global_position = Vector3(sld.x, p.global_position.y, sld.z)
-		await _frames(5)
-		tries += 1
-	_check(main.place == main.Place.SLIDING or main.place == main.Place.DREAM or main.place == main.Place.WARPING, "the purple slide takes you down (place %d)" % main.place)
-	await _frames(500)
-	_check(main.place == main.Place.DREAM, "the slide lands you in Dreamcore")
+	var hole: Vector3 = main.forest.hole_pos
+	p.teleport_to(Vector2(hole.x, hole.z))
+	await _frames(10)
+	_check(main.place == main.Place.SLIDING, "stepping into the swirling hole takes you down (place %d)" % main.place)
+	await _frames(560)
+	_check(main.place == main.Place.DREAM and dc.underwater(p.camera.global_position), "the vortex ride lands you in the Dreamcore pond")
 
-	# --- the dark chaser hunts and catches
+	# --- the forest chaser: silent, only comes for you inside its radius, and catches
 	var got := [false]
 	main.forest.caught.connect(func() -> void: got[0] = true)
 	main.go_forest(false)
 	await _frames(10)
 	main.forest._hunt_t = main.forest.HUNT_DELAY - 0.05
-	await _frames(30)
-	_check(main.forest._chasing, "the chaser starts hunting after a while")
-	# shove it onto the player
+	await _frames(10)
+	_check(main.forest._present and not main.forest._chasing, "it is out there, but not chasing you while you are far away")
+	_check(main.forest.get_node_or_null("Scream") == null and main.forest._chaser.global_position.distance_to(p.camera.global_position) > 20.0, "it makes no sound and starts far away")
 	var hp: Vector3 = p.camera.global_position
-	main.forest._chaser.global_position = Vector3(hp.x, main.forest.center.y, hp.z)
-	await _frames(20)
+	var fw: Vector3 = Vector3(1, 0, 0)
+	main.forest._chaser.global_position = Vector3(hp.x + main.forest.DETECT_DIST - 3.0, main.forest.center.y, hp.z)
+	await _frames(5)
+	_check(main.forest._chasing, "step inside its radius and it chases you")
+	var d0: float = main.forest._chaser.global_position.distance_to(Vector3(hp.x, main.forest.center.y, hp.z))
+	await _frames(60)
+	var d1: float = main.forest._chaser.global_position.distance_to(Vector3(p.camera.global_position.x, main.forest.center.y, p.camera.global_position.z))
+	_check(d0 - d1 > 4.5, "it is fast (closed %.1f m in a second)" % (d0 - d1))
+	await _frames(60)
 	_check(got[0], "the chaser catches you when it reaches you")
 
+	await _owner_test()
 	print("WORLDTEST " + ("PASS" if _fails == 0 else "FAIL"))
 	get_tree().quit()
+
+
+func _owner_test() -> void:
+	# --- owner keypad on the snow island
+	var p = main.player
+	var om = main.owner_menu
+	om.set_unlocked(false)
+	await _frames(90)          # let any warp in progress finish first
+	main.go_intro()
+	await _frames(200)
+	var k2: Dictionary = om._keys[1]
+	var kn: Node3D = k2["node"]
+	p.right_hand.global_position = kn.global_transform * Vector3(0, 0, 0.004)
+	await _frames(4)
+	print("poke dbg ", p.camera.global_position.distance_to(om._keypad.global_position), " ", kn.global_transform.affine_inverse() * p.fist_world(1), " typed ", om._typed)
+	p.right_hand.position = Vector3(0.28, 0.45, -0.35)
+	await _frames(4)
+	_check(om._typed == "2", "poking a key types it (typed '%s')" % om._typed)
+	om.press_key("*")
+	for ch in "123456":
+		om.press_key(ch)
+	_check(not om.unlocked, "a wrong code is refused")
+	for ch in "219607":
+		om.press_key(ch)
+	_check(om.unlocked, "the owner code unlocks the owner menu")
+	om.toggle_menu()
+	_check(om.menu_open, "the owner menu opens")
+	om.press_button("speed")
+	_check(p.loco.max_speed > 10.0, "super speed works")
+	om.press_button("tp_dream")
+	await _frames(5)
+	_check(main.place == main.Place.DREAM, "owner teleport to Dreamcore works")
+	om.set_unlocked(false)
+	_check(p.loco.max_speed == main.Config.MAX_SPEED, "locking turns the mods off")
+

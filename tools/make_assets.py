@@ -219,69 +219,79 @@ yy = np.linspace(0, 1, 256)[:, None]
 ga[..., :3] *= (0.55 + 0.6 * (1 - yy))[..., None]
 save(ga, "grassblades.png")
 
-# ---- Dreamcore pool mosaic: small teal tiles with grout
-mos = np.zeros((N, N, 3))
-cell = N // 32
-r = np.random.default_rng(55)
-for gy in range(32):
-    for gx in range(32):
-        base = np.array([0.12, 0.52, 0.55]) * r.uniform(0.8, 1.15)
-        if r.random() < 0.12:
-            base = np.array([0.9, 0.95, 0.95]) * r.uniform(0.85, 1.0)   # a few pale tiles
-        elif r.random() < 0.1:
-            base = np.array([0.07, 0.3, 0.42]) * r.uniform(0.8, 1.1)    # a few deep ones
-        mos[gy*cell:(gy+1)*cell, gx*cell:(gx+1)*cell] = base
-grout = np.ones((N, N))
-for i in range(0, N, cell):
-    grout[i:i+2, :] = 0.45; grout[:, i:i+2] = 0.45
-mos *= grout[..., None]
-mos += (tnoise(N, 80, 2, 70)[..., None] - 0.5) * 0.04
-save(mos, "mosaic.png")
+# ---- Dreamcore grass: bright spring-green lawn, soft mottled patches (dreamy, slightly washed out)
+dg_a = tnoise(N, 5, 4, 81); dg_b = tnoise(N, 22, 3, 82); dg_c = rng.random((N, N))
+dg_c = np.array(Image.fromarray((dg_c * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.8))) / 255.0
+dg = np.array([0.42, 0.74, 0.16])[None, None] * (0.78 + 0.42 * dg_a[..., None]) * (0.9 + 0.2 * dg_c[..., None])
+dg += (dg_b[..., None] - 0.5) * np.array([0.16, 0.12, -0.02])[None, None]
+save(dg, "dreamgrass.png")
 
-# ---- cloud wallpaper: sky blue with soft white clouds (tileable)
-yy = np.linspace(0, 1, N)[:, None, None]
-top = np.array([0.20, 0.5, 0.92])[None, None]
-bot = np.array([0.45, 0.72, 0.98])[None, None]
-sky = top * (1 - yy) + bot * yy
-sky = np.repeat(sky, N, axis=1) if sky.shape[1] == 1 else sky
-clouds = np.zeros((N, N))
-Y, X = np.ogrid[0:N, 0:N]
-for i in range(16):
-    cx, cy = r.uniform(0, N), r.uniform(40, N - 40)
-    for b in range(r.integers(3, 6)):
-        bx = cx + r.uniform(-55, 55); by = cy + r.uniform(-14, 14)
-        rr = r.uniform(22, 44)
-        for ox in (-N, 0, N):
-            clouds += np.exp(-(((X - bx - ox) ** 2 + ((Y - by) * 2.4) ** 2) / rr ** 2))
-from PIL import Image as _I
-clouds = np.array(_I.fromarray((np.clip(clouds,0,1)*255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2.2))) / 255.0
-clouds = np.clip((clouds - 0.25) / 0.55, 0, 1)      # crisp edges, blue sky stays between
-white = np.array([1.0, 1.0, 1.0])[None, None]
-sky = sky * (1 - clouds[..., None]) + white * clouds[..., None]
-save(sky, "clouds.png")
+# ---- Dreamcore sky: an equirectangular panorama, saturated blue with puffy cumulus around you
+SW, SH = 2048, 1024
+def rnoise(h, w, sx, sy, octaves, seed):
+    r = np.random.default_rng(seed); out = np.zeros((h, w)); amp = 1.0; tot = 0
+    fy = np.fft.fftfreq(h)[:, None] * h; fx = np.fft.fftfreq(w)[None, :] * w
+    for o in range(octaves):
+        f = np.fft.fft2(r.standard_normal((h, w)))
+        k = np.sqrt((fx / (sx * 2 ** o)) ** 2 + (fy / (sy * 2 ** o)) ** 2)
+        v = np.real(np.fft.ifft2(f * np.exp(-k ** 2)))
+        out += (v - v.mean()) / (v.std() + 1e-9) * amp; tot += amp; amp *= 0.5
+    return out / tot
+el = (0.5 - (np.arange(SH) + 0.5) / SH)[:, None] * 180.0          # elevation in degrees per row
+sky_top = np.array([0.10, 0.45, 0.92]); sky_hor = np.array([0.55, 0.82, 1.0])
+tt = np.clip(el / 60.0, 0, 1) ** 0.7
+skyp = sky_hor[None, None] * (1 - tt[..., None]) + sky_top[None, None] * tt[..., None]
+skyp = np.repeat(skyp, SW, axis=1)
+# cumulus: clusters of soft round puffs with flat bellies, lit from above
+dens = np.zeros((SH, SW)); shade = np.zeros((SH, SW))
+cr = np.random.default_rng(83)
+deg = SH / 180.0                                  # pixels per degree
+for k in range(46):
+    e = cr.uniform(3.0, 34.0) if k < 38 else cr.uniform(36.0, 60.0)
+    lon = cr.uniform(0, SW)
+    size = (cr.uniform(3.0, 7.5) * (0.55 + e / 40.0)) * deg       # nearer the horizon = further away = smaller
+    width = size * cr.uniform(1.6, 3.4)
+    base_y = SH * 0.5 - e * deg
+    for q in range(int(cr.integers(9, 18))):
+        u = cr.uniform(-1, 1)
+        px = lon + u * width
+        pr = size * cr.uniform(0.45, 1.0) * (1.0 - 0.45 * abs(u))
+        py = base_y - pr * cr.uniform(0.25, 1.1) * (1.0 - 0.5 * abs(u))
+        x0 = int(px - pr * 1.6); x1 = int(px + pr * 1.6) + 1
+        y0 = max(int(py - pr * 1.6), 0); y1 = min(int(py + pr * 1.6) + 1, SH)
+        if y1 <= y0: continue
+        ys = np.arange(y0, y1)[:, None]; xs = np.arange(x0, x1)[None, :]
+        d = np.sqrt((xs - px) ** 2 + (ys - py) ** 2) / pr
+        a = np.clip(1.2 - d, 0, 1) ** 0.8
+        a = a * np.clip((base_y + pr * 0.08 - ys) / (pr * 0.18), 0, 1)       # flat bottom
+        hl = np.clip(0.5 - (ys - py) / (pr * 2.0), 0, 1)                    # lighter toward each puff's top
+        xi = np.mod(np.arange(x0, x1), SW)
+        cur = dens[y0:y1][:, xi]
+        newd = np.maximum(cur, a)
+        sh_old = shade[y0:y1][:, xi]
+        shade[np.ix_(np.arange(y0, y1), xi)] = np.where(a > cur, hl, sh_old)
+        dens[np.ix_(np.arange(y0, y1), xi)] = newd
+dens = np.array(Image.fromarray((np.clip(dens, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.0))) / 255.0
+shade = np.array(Image.fromarray((np.clip(shade, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2.0))) / 255.0
+lit = 0.8 + 0.2 * shade
+belly = np.array([0.78, 0.84, 0.95])
+cloud_col = belly[None, None] * (1 - shade[..., None]) + np.array([1.0, 1.0, 1.0])[None, None] * shade[..., None]
+cloud_col *= lit[..., None] * 1.05
+dens = np.clip(dens * 1.3, 0, 1)
+skyp = skyp * (1 - dens[..., None]) + cloud_col * dens[..., None]
+below = el < 0
+skyp[below[:, 0]] = sky_hor * 0.95
+save(skyp, "dreamsky.png")
 
-# ---- white floor tile (large cells, grout)
-wt = np.ones((N, N)) * 0.9
-c2 = N // 8
-for i in range(0, N, c2):
-    wt[i:i+3, :] = 0.62; wt[:, i:i+3] = 0.62
-wt += (tnoise(N, 60, 2, 71) - 0.5) * 0.05
-save(np.stack([wt, wt, wt*0.99], -1), "whitetile.png")
-
-# ---- acoustic ceiling tile (grid + speckle)
-ct = 0.82 + 0.06 * tnoise(N, 90, 2, 72) + 0.03 * rng.random((N, N))
-cc = N // 4
-for i in range(0, N, cc):
-    ct[i:i+3, :] = 0.6; ct[:, i:i+3] = 0.6
-save(np.stack([ct, ct*0.99, ct*0.96], -1), "ceiltile.png")
-
-# ---- rainbow slide stripes (across the width)
-rb = np.zeros((64, 64, 3))
-bands = [(0.85,0.15,0.15),(0.95,0.5,0.15),(0.95,0.9,0.2),(0.2,0.7,0.25),(0.2,0.4,0.8)]
-for i,c in enumerate(bands):
-    rb[:, i*12:(i+1)*12] = c
-rb[:, 60:] = bands[-1]
-Image.fromarray((rb*255).astype(np.uint8)).save("textures/rainbow.png")
+# ---- weathered grey boards (Dreamcore shed and fence), vertical planks
+wb = np.zeros((N, N)); pw = N // 6
+for i in range(6):
+    tone_b = 0.62 + 0.12 * rng.random()
+    wb[:, i * pw:(i + 1) * pw] = tone_b
+    wb[:, i * pw:i * pw + 3] = 0.3
+grain = tnoise(N, 4, 3, 84); grain = np.repeat(grain[:, :1], N, 1) * 0.3 + tnoise(N, 30, 3, 85) * 0.7
+wb = wb * (0.8 + 0.4 * grain)
+save(np.stack([wb * 0.95, wb * 0.97, wb * 1.0], -1), "boards.png")
 
 # =========================================================== audio
 SR = 22050
@@ -410,17 +420,6 @@ for k in range(2):
     s0 = int(k * 0.55 * SR); mm = int(0.25 * SR); q = np.arange(mm) / SR
     step_snd[s0:s0 + mm] += (lp_fast(rng.standard_normal(mm), 0.08) * 3 + np.sin(2 * np.pi * 70 * q)) * np.exp(-q * 18)
 wav("steps.wav", step_snd / (np.abs(step_snd).max() + 1e-9) * 0.9)
-
-# ---- scream for the forest monster
-m = int(2.6 * SR); tt = np.arange(m) / SR
-f0 = 520 - 120 * tt + 60 * np.sin(2 * np.pi * 6 * tt)
-ph = 2 * np.pi * np.cumsum(f0) / SR
-voice = np.sin(ph) + 0.6 * np.sin(2.01 * ph) + 0.4 * np.sin(3.02 * ph) + 0.25 * np.sin(5.03 * ph)
-voice = np.tanh(voice * 2.2)
-noise = lp_fast(rng.standard_normal(m), 0.4) * 0.6
-env = np.clip(np.sin(np.pi * np.clip(tt / 2.4, 0, 1)) ** 0.6, 0, 1)
-scr = (voice * 0.7 + noise * 0.5) * env
-wav("scream.wav", scr / (np.abs(scr).max() + 1e-9) * 0.98)
 
 # ---- eerie dreamcore music box (original slow melody in a minor key, with wow/flutter + drone)
 def tone(freq, dur, t0, amp, buf):

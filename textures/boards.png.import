@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dyje5xwirk2mx"
-path="res://.godot/imported/mosaic.png-94056a8e7de396269f2e17993c4d03e3.ctex"
+uid="uid://c4yy701h3o3ny"
+path="res://.godot/imported/boards.png-41decbd7561fa99d8086a0b982a0801d.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://textures/mosaic.png"
-dest_files=["res://.godot/imported/mosaic.png-94056a8e7de396269f2e17993c4d03e3.ctex"]
+source_file="res://textures/boards.png"
+dest_files=["res://.godot/imported/boards.png-41decbd7561fa99d8086a0b982a0801d.ctex"]
 
 [params]
 

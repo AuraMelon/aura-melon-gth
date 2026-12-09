@@ -35,24 +35,40 @@ func lquad(mat: String, a: Vector3, bb: Vector3, c: Vector3, d: Vector3) -> void
 	geo.quad(mat, L(a), L(bb), L(c), L(d))
 
 
+## A quad visible from both sides (thin trim pieces).
+func dquad(mat: String, a: Vector3, bb: Vector3, c: Vector3, d: Vector3) -> void:
+	lquad(mat, a, bb, c, d)
+	lquad(mat, d, c, bb, a)
+
+
 func ltri(mat: String, a: Vector3, bb: Vector3, c: Vector3) -> void:
 	geo.tri(mat, L(a), L(bb), L(c))
 
 
 ## Window centred at (x, y) on the wall plane z = zf facing +z (local), or on a side wall.
 func window_front(x: float, y: float, zf: float, w: float, h: float, lit: bool, shutters: bool) -> void:
-	var t: float = 0.09
-	lbox(trim_mat, Vector3(x, y + h * 0.5 + t * 0.5, zf + 0.04), Vector3(w + 2 * t, t, 0.1), false)
-	lbox(trim_mat, Vector3(x, y - h * 0.5 - t * 0.5, zf + 0.06), Vector3(w + 2 * t + 0.1, t, 0.14), false)
-	lbox(trim_mat, Vector3(x - w * 0.5 - t * 0.5, y, zf + 0.04), Vector3(t, h, 0.1), false)
-	lbox(trim_mat, Vector3(x + w * 0.5 + t * 0.5, y, zf + 0.04), Vector3(t, h, 0.1), false)
-	lbox(trim_mat, Vector3(x, y, zf + 0.03), Vector3(0.05, h, 0.06), false)
-	lbox(trim_mat, Vector3(x, y + h * 0.08, zf + 0.03), Vector3(w, 0.05, 0.06), false)
-	lquad("glass_lit" if lit else "glass", Vector3(x - w * 0.5, y - h * 0.5, zf + 0.012), Vector3(x + w * 0.5, y - h * 0.5, zf + 0.012),
-		Vector3(x + w * 0.5, y + h * 0.5, zf + 0.012), Vector3(x - w * 0.5, y + h * 0.5, zf + 0.012))
+	var t: float = 0.1
+	# casing standing proud of the wall, so the glass sits back in a real recess
+	lbox(trim_mat, Vector3(x, y + h * 0.5 + t * 0.5, zf + 0.06), Vector3(w + 2 * t, t, 0.12), false)
+	lbox(trim_mat, Vector3(x, y + h * 0.5 + t + 0.025, zf + 0.08), Vector3(w + 2 * t + 0.08, 0.05, 0.16), false)    # head cap
+	lbox(trim_mat, Vector3(x - w * 0.5 - t * 0.5, y, zf + 0.06), Vector3(t, h, 0.12), false)
+	lbox(trim_mat, Vector3(x + w * 0.5 + t * 0.5, y, zf + 0.06), Vector3(t, h, 0.12), false)
+	lrbox(trim_mat, Vector3(x, y - h * 0.5 - 0.04, zf + 0.09), Vector3(w + 2 * t + 0.12, 0.08, 0.18), 0.02, false)  # sill
+	lbox(trim_mat, Vector3(x, y - h * 0.5 - 0.11, zf + 0.04), Vector3(w + 2 * t - 0.04, 0.06, 0.08), false)       # apron
+	# sashes: a thick meeting rail and slim muntins
+	lbox(trim_mat, Vector3(x, y + h * 0.02, zf + 0.04), Vector3(w, 0.06, 0.05), false)
+	lbox(trim_mat, Vector3(x, y, zf + 0.03), Vector3(0.035, h, 0.03), false)
+	for fy in [0.26, -0.24]:
+		lbox(trim_mat, Vector3(x, y + h * fy, zf + 0.03), Vector3(w, 0.03, 0.03), false)
+	lquad("glass_lit" if lit else "glass", Vector3(x - w * 0.5, y - h * 0.5, zf + 0.005), Vector3(x + w * 0.5, y - h * 0.5, zf + 0.005),
+		Vector3(x + w * 0.5, y + h * 0.5, zf + 0.005), Vector3(x - w * 0.5, y + h * 0.5, zf + 0.005))
 	if shutters:
 		for s in [-1.0, 1.0]:
-			lbox(shutter_mat, Vector3(x + s * (w * 0.5 + t + 0.22), y, zf + 0.03), Vector3(0.4, h + 0.1, 0.05), false)
+			var sx: float = x + s * (w * 0.5 + t + 0.22)
+			lbox(shutter_mat, Vector3(sx, y, zf + 0.03), Vector3(0.4, h + 0.1, 0.05), false)
+			# louvre lines and stiles so they read as real shutters
+			for k in range(1, 9):
+				lbox(shutter_mat, Vector3(sx, y - (h + 0.1) * 0.5 + (h + 0.1) * float(k) / 9.0, zf + 0.06), Vector3(0.32, 0.025, 0.025), false)
 
 
 ## Window on a wall rotated by `rot` (radians) about the local origin of that wall.
@@ -71,10 +87,29 @@ func window_on(rot: float, wall_origin: Vector3, x: float, y: float, w: float, h
 
 func door(x: float, zf: float, mat: String, w: float = 1.0, h: float = 2.1, y0: float = 0.5) -> void:
 	lbox(mat, Vector3(x, y0 + h * 0.5, zf + 0.03), Vector3(w, h, 0.06), false)
-	lbox(trim_mat, Vector3(x, y0 + h + 0.06, zf + 0.05), Vector3(w + 0.3, 0.12, 0.1), false)
-	lbox(trim_mat, Vector3(x - w * 0.5 - 0.07, y0 + h * 0.5, zf + 0.05), Vector3(0.12, h, 0.1), false)
-	lbox(trim_mat, Vector3(x + w * 0.5 + 0.07, y0 + h * 0.5, zf + 0.05), Vector3(0.12, h, 0.1), false)
-	lbox("metal_grey", Vector3(x + w * 0.35, y0 + h * 0.48, zf + 0.08), Vector3(0.06, 0.06, 0.06), false)
+	# raised panels (two tall, two short) and a row of small glass lites at the top
+	for px in [-0.22, 0.22]:
+		lrbox(mat, Vector3(x + px * w, y0 + h * 0.33, zf + 0.07), Vector3(w * 0.34, h * 0.44, 0.03), 0.012, false)
+		lrbox(mat, Vector3(x + px * w, y0 + h * 0.68, zf + 0.07), Vector3(w * 0.34, h * 0.16, 0.03), 0.012, false)
+	for k in 3:
+		var lx: float = x + (float(k) - 1.0) * w * 0.27
+		lquad("glass", Vector3(lx - w * 0.11, y0 + h * 0.82, zf + 0.065), Vector3(lx + w * 0.11, y0 + h * 0.82, zf + 0.065),
+			Vector3(lx + w * 0.11, y0 + h * 0.94, zf + 0.065), Vector3(lx - w * 0.11, y0 + h * 0.94, zf + 0.065))
+	# casing with a crown
+	lbox(trim_mat, Vector3(x, y0 + h + 0.07, zf + 0.06), Vector3(w + 0.34, 0.14, 0.12), false)
+	lbox(trim_mat, Vector3(x, y0 + h + 0.165, zf + 0.08), Vector3(w + 0.46, 0.05, 0.16), false)
+	lbox(trim_mat, Vector3(x - w * 0.5 - 0.08, y0 + h * 0.5, zf + 0.06), Vector3(0.14, h, 0.12), false)
+	lbox(trim_mat, Vector3(x + w * 0.5 + 0.08, y0 + h * 0.5, zf + 0.06), Vector3(0.14, h, 0.12), false)
+	# knob, lock and kick plate
+	geo.lathe("chrome", L(Vector3(x + w * 0.36, y0 + h * 0.46, zf + 0.06)) , [Vector2(0.0, 0.0), Vector2(0.03, 0.0), Vector2(0.032, 0.03), Vector2(0.0, 0.035)], 10)
+	lrbox("metal_grey", Vector3(x + w * 0.36, y0 + h * 0.53, zf + 0.07), Vector3(0.04, 0.06, 0.02), 0.008, false)
+	lbox("metal_grey", Vector3(x, y0 + 0.1, zf + 0.065), Vector3(w * 0.9, 0.16, 0.01), false)
+	# a little lantern beside the door
+	var lx2: float = x - w * 0.5 - 0.42
+	lrbox("metal_black", Vector3(lx2, y0 + h * 0.78, zf + 0.06), Vector3(0.1, 0.18, 0.06), 0.01, false)
+	lrbox("metal_black", Vector3(lx2, y0 + h * 0.78 + 0.04, zf + 0.2), Vector3(0.18, 0.03, 0.18), 0.01, false)
+	lrbox("lamp", Vector3(lx2, y0 + h * 0.78 - 0.08, zf + 0.2), Vector3(0.13, 0.2, 0.13), 0.015, false)
+	lrbox("metal_black", Vector3(lx2, y0 + h * 0.78 - 0.19, zf + 0.2), Vector3(0.16, 0.025, 0.16), 0.008, false)
 
 
 ## Gable roof over a rectangle x0..x1, z0..z1 (z0 > z1, front first), ridge along x, at height y.
@@ -97,6 +132,47 @@ func gable_x(mat: String, x0: float, x1: float, z_front: float, z_back: float, y
 	# gable end walls
 	ltri(wall_mat, Vector3(x1, y, z_front), Vector3(x1, y, z_back), Vector3(x1, y + (z_front - z_back) * 0.5 * tan(pitch), zc))
 	ltri(wall_mat, Vector3(x0, y, z_back), Vector3(x0, y, z_front), Vector3(x0, y + (z_front - z_back) * 0.5 * tan(pitch), zc))
+	# rake boards hiding the roof's edge at both gable ends (face + underside)
+	var rw: float = 0.22
+	for gx: float in [xa, xb]:
+		var sgn: float = -1.0 if gx == xa else 1.0
+		var o2: float = gx + sgn * 0.03
+		var gi: float = gx - sgn * 0.06
+		for za: float in [z_front + ov, z_back - ov]:
+			dquad(trim_mat, Vector3(o2, e0 - rw + 0.02, za), Vector3(o2, y + rh - rw + 0.02, zc), Vector3(o2, y + rh + 0.06, zc), Vector3(o2, e0 + 0.06, za))
+			dquad(trim_mat, Vector3(o2, e0 - rw + 0.02, za), Vector3(gi, e0 - rw + 0.02, za), Vector3(gi, y + rh - rw + 0.02, zc), Vector3(o2, y + rh - rw + 0.02, zc))
+	# ridge cap along the top
+	var cap: float = 0.16
+	dquad(mat, Vector3(xa - 0.02, y + rh - cap * 0.35, zc + cap), Vector3(xb + 0.02, y + rh - cap * 0.35, zc + cap), Vector3(xb + 0.02, y + rh + 0.05, zc), Vector3(xa - 0.02, y + rh + 0.05, zc))
+	dquad(mat, Vector3(xb + 0.02, y + rh - cap * 0.35, zc - cap), Vector3(xa - 0.02, y + rh - cap * 0.35, zc - cap), Vector3(xa - 0.02, y + rh + 0.05, zc), Vector3(xb + 0.02, y + rh + 0.05, zc))
+	# gutters under both eaves, downspouts at the corners
+	for side: float in [1.0, -1.0]:
+		var gz: float = (z_front + ov + 0.06) if side > 0.0 else (z_back - ov - 0.06)
+		var gy: float = e0 - th - 0.06
+		geo.cyl(trim_mat, L(Vector3(xa + 0.05, gy, gz)), L(Vector3(xb - 0.05, gy, gz)), 0.065, 0.065, 8, true, false)
+		for dx: float in [x0 + 0.25, x1 - 0.25]:
+			var top_p := Vector3(dx, gy - 0.04, gz)
+			var wall_p := Vector3(dx, gy - 0.45, gz - side * (ov - 0.02))
+			geo.cyl(trim_mat, L(top_p), L(wall_p), 0.04, 0.04, 6, false, false)
+			geo.cyl(trim_mat, L(wall_p), L(Vector3(dx, 0.62, gz - side * (ov - 0.02))), 0.042, 0.042, 6, false, false)
+			geo.cyl(trim_mat, L(Vector3(dx, 0.62, gz - side * (ov - 0.02))), L(Vector3(dx, 0.5, gz - side * (ov - 0.25))), 0.042, 0.05, 6, false, false)
+	# a louvred attic vent high in each gable
+	var vy: float = y + (z_front - z_back) * 0.5 * tan(pitch) * 0.45
+	for vx: float in [x0, x1]:
+		var vs: float = -1.0 if vx == x0 else 1.0
+		var saved_o: Vector3 = o
+		var saved_b: Basis = b
+		var saved_yaw: float = yaw
+		o = L(Vector3(vx, 0, zc))
+		yaw = saved_yaw + vs * PI * 0.5
+		b = Basis(Vector3.UP, yaw)
+		lbox(trim_mat, Vector3(0, vy, 0.04), Vector3(0.75, 0.55, 0.06), false)
+		lbox("shutter", Vector3(0, vy, 0.075), Vector3(0.6, 0.4, 0.02), false)
+		for k in 5:
+			lbox(trim_mat, Vector3(0, vy - 0.16 + 0.08 * float(k), 0.09), Vector3(0.6, 0.025, 0.03), false)
+		o = saved_o
+		b = saved_b
+		yaw = saved_yaw
 	# collider: prism
 	var pts := PackedVector3Array()
 	for p: Vector3 in [Vector3(xa, e0 - th, z_front + ov), Vector3(xb, e0 - th, z_front + ov), Vector3(xa, e0 - th, z_back - ov), Vector3(xb, e0 - th, z_back - ov),
@@ -119,6 +195,14 @@ func build(w: float, d: float, siding: String, roof: String, door_mat: String, g
 		for cz in [0.0, -d]:
 			lbox("trim", Vector3(cx, f + hh * 0.5, cz), Vector3(0.16, hh, 0.16), false)
 	lbox("trim", Vector3(0, f + hh * 0.5, 0.02), Vector3(w, 0.14, 0.08), false)
+	# water table: a trim board where the siding meets the brick, all the way round
+	lbox("trim", Vector3(0, f + 0.08, 0.03), Vector3(w + 0.06, 0.16, 0.06), false)
+	lbox("trim", Vector3(0, f + 0.08, -d - 0.03), Vector3(w + 0.06, 0.16, 0.06), false)
+	for sx in [-1.0, 1.0]:
+		lbox("trim", Vector3(sx * (w * 0.5 + 0.03), f + 0.08, -d * 0.5), Vector3(0.06, 0.16, d), false)
+	# a frieze board under the eaves
+	lbox("trim", Vector3(0, top - 0.12, 0.03), Vector3(w, 0.24, 0.06), false)
+	lbox("trim", Vector3(0, top - 0.12, -d - 0.03), Vector3(w, 0.24, 0.06), false)
 	var ridge: float = gable_x(roof, -w * 0.5, w * 0.5, 0.0, -d, top, deg_to_rad(33.0), 0.45, siding)
 	# chimney
 	if chimney_side != 0:
@@ -154,6 +238,15 @@ func build(w: float, d: float, siding: String, roof: String, door_mat: String, g
 		lbox("trim", Vector3(door_x, f + 2.82, 1.2), Vector3(3.5, 0.14, 2.5), false)
 		for sx in [-1.4, 1.4]:
 			geo.cyl("trim", L(Vector3(door_x + sx, f, 2.3)), L(Vector3(door_x + sx, f + 2.8, 2.3)), 0.1, 0.09, 10, false, true)
+			geo.lathe("trim", L(Vector3(door_x + sx, f, 2.3)), [Vector2(0.0, 0.0), Vector2(0.16, 0.0), Vector2(0.16, 0.1), Vector2(0.12, 0.14), Vector2(0.1, 0.2), Vector2(0.0, 0.2)], 12)
+			geo.lathe("trim", L(Vector3(door_x + sx, f + 2.58, 2.3)), [Vector2(0.0, 0.0), Vector2(0.09, 0.0), Vector2(0.11, 0.08), Vector2(0.15, 0.14), Vector2(0.15, 0.22), Vector2(0.0, 0.22)], 12)
+			# a low railing from each column back to the wall
+			var rx: float = door_x + sx * 1.0
+			lbox("trim", Vector3(door_x + sx, f + 0.85, 1.2), Vector3(0.07, 0.07, 2.1), true)
+			lbox("trim", Vector3(door_x + sx, f + 0.12, 1.2), Vector3(0.06, 0.05, 2.1), false)
+			for k in 10:
+				lbox("trim", Vector3(door_x + sx, f + 0.48, 0.25 + 0.2 * float(k)), Vector3(0.035, 0.72, 0.035), false)
+		lrbox("rubber", Vector3(door_x, f + 0.005, 0.55), Vector3(0.9, 0.012, 0.55), 0.004, false)    # doormat
 	# garage wing
 	if garage_side != 0:
 		var gw: float = 6.2
@@ -164,6 +257,19 @@ func build(w: float, d: float, siding: String, roof: String, door_mat: String, g
 		lbox(siding, Vector3(gx, 0.3 + gh * 0.5, -gd * 0.5), Vector3(gw, gh, gd))
 		lbox("garage", Vector3(gx, 0.3 + 1.2, 0.03), Vector3(4.6, 2.4, 0.06), false)
 		lbox("trim", Vector3(gx, 0.3 + 2.5, 0.06), Vector3(4.9, 0.15, 0.1), false)
+		for sx in [-2.37, 2.37]:
+			lbox("trim", Vector3(gx + sx, 0.3 + 1.2, 0.06), Vector3(0.14, 2.5, 0.1), false)
+		# four sections, each with raised panels; small windows across the top section
+		for row in 4:
+			var ry: float = 0.3 + 0.3 + 0.6 * float(row)
+			lbox("garage", Vector3(gx, ry - 0.3, 0.065), Vector3(4.6, 0.025, 0.02), false)
+			for col in 4:
+				var cx2: float = gx - 1.725 + 1.15 * float(col)
+				if row == 3:
+					lquad("glass", Vector3(cx2 - 0.45, ry - 0.17, 0.066), Vector3(cx2 + 0.45, ry - 0.17, 0.066), Vector3(cx2 + 0.45, ry + 0.17, 0.066), Vector3(cx2 - 0.45, ry + 0.17, 0.066))
+				else:
+					lrbox("garage", Vector3(cx2, ry, 0.07), Vector3(0.95, 0.4, 0.03), 0.01, false)
+		lrbox("concrete_plain", Vector3(gx, 0.02, 0.7), Vector3(4.8, 0.04, 1.4), 0.02, false)
 		# gable along z
 		var gx0: float = gx - gw * 0.5
 		var gx1: float = gx + gw * 0.5
