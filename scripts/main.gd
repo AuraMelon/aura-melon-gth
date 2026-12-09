@@ -464,7 +464,6 @@ func _leave_dream() -> void:
 	if _dream_music.playing:
 		_dream_music.stop()
 	dreamcore.set_active(false)
-	dreamcore.hide_title()
 	tunnel.root.visible = false
 
 
@@ -482,7 +481,6 @@ func go_dream(fade: bool = true) -> void:
 	player.bound_radius = 98.0
 	player.reset_motion()
 	player.teleport_to(Vector2(dreamcore.spawn.x, dreamcore.spawn.z), PI)
-	dreamcore.show_title(player.camera)
 	if fade:
 		_fade_quad.visible = true
 		_fade_mat.albedo_color = Color(0.75, 0.97, 0.95, 1.0)

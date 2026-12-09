@@ -22,7 +22,6 @@ var tower_pos: Vector3
 var geo
 var _paths: Array = []        # polylines of Vector2 (local x, z)
 var _rng := RandomNumberGenerator.new()
-var _title: Label3D
 
 
 func W(x: float, z: float, up: float = 0.0) -> Vector3:
@@ -464,36 +463,3 @@ func set_active(on: bool) -> void:
 ## Is the head under the pond's surface?
 func underwater(p: Vector3) -> bool:
 	return p.y < c.y + WATER_Y and Vector2(p.x - c.x, p.z - c.z).length() < POND_R + 3.0
-
-
-## The big pale "DREAMCORE" letters that hang in front of you for a few seconds when you arrive.
-func show_title(cam: Node3D) -> void:
-	if _title == null:
-		_title = Label3D.new()
-		_title.text = "DREAMCORE"
-		_title.font_size = 160
-		_title.outline_size = 0
-		_title.pixel_size = 0.0022
-		_title.modulate = Color(0.95, 0.97, 1.0, 0.0)
-		_title.no_depth_test = true
-		_title.shaded = false
-		_title.double_sided = true
-		_title.render_priority = 5
-		_title.fixed_size = false
-		_title.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	if _title.get_parent() != cam:
-		if _title.get_parent() != null:
-			_title.get_parent().remove_child(_title)
-		cam.add_child(_title)
-	_title.position = Vector3(0, 0.18, -1.8)
-	_title.visible = true
-	var tw: Tween = _title.create_tween()
-	tw.tween_property(_title, "modulate:a", 0.85, 0.8)
-	tw.tween_interval(2.6)
-	tw.tween_property(_title, "modulate:a", 0.0, 1.4)
-	tw.tween_callback(func() -> void: _title.visible = false)
-
-
-func hide_title() -> void:
-	if _title != null:
-		_title.visible = false
