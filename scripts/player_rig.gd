@@ -48,6 +48,8 @@ const NO_GROUND := -100000.0      # "nothing under you" from _ground_below
 var _drop_from: float = 60.0
 var _sky: float = 0.0          # frames to wait for the physics world after a teleport
 var _grounded: bool = false
+var _last_basis: Array = [Basis(), Basis()]
+var _last_hand_local: Array = [Vector3.INF, Vector3.INF]
 var _last_head: Vector3 = Vector3.ZERO
 var _head_ok: bool = false       # _last_head is valid (false right after a teleport)
 var noclip: bool = false         # owner menu
@@ -98,8 +100,29 @@ func _ready() -> void:
 ## the thumb side), the hand node itself on desktop.
 func hand_basis(i: int) -> Basis:
 	if aims.size() == 2 and (aims[i] as XRController3D).get_has_tracking_data():
-		return aims[i].transform.basis.orthonormalized()
-	return (left_hand if i == 0 else right_hand).transform.basis.orthonormalized()
+		var ab: Basis = aims[i].transform.basis
+		if _good_basis(ab):
+			_last_basis[i] = ab.orthonormalized()
+			return _last_basis[i]
+	var gb: Basis = (left_hand if i == 0 else right_hand).transform.basis
+	if _good_basis(gb):
+		_last_basis[i] = gb.orthonormalized()
+	return _last_basis[i]
+
+
+## A controller held right up against the headset (grabbing your head or chest) can lose tracking
+## and report garbage for a frame: zero, squashed or NaN rotations, or a position that jumps. Those
+## frames are ignored so they can never reach the physics or the arm solver.
+func _good_basis(b: Basis) -> bool:
+	return b.is_finite() and absf(b.determinant()) > 0.5
+
+
+func _good_hand(i: int, p: Vector3) -> bool:
+	if not p.is_finite() or p.length() > 4.0:
+		return false
+	var ok: bool = _last_hand_local[i] == Vector3.INF or p.distance_to(_last_hand_local[i]) < 0.8
+	_last_hand_local[i] = p
+	return ok
 
 
 func _make_xr_hand(tracker_name: StringName) -> XRController3D:
@@ -211,20 +234,29 @@ func _vr_move(delta: float) -> void:
 	calibrate(camera.position.y, delta)
 	apply_height_lock()
 	_snap_turn((right_hand as XRController3D).get_vector2("primary").x)
-	var tracked: bool = (left_hand as XRController3D).get_has_tracking_data() and (right_hand as XRController3D).get_has_tracking_data() and camera.position != Vector3.ZERO
+	var lp: Vector3 = left_hand.position
+	var rp: Vector3 = right_hand.position
+	var sane: bool = _good_hand(0, lp) and _good_hand(1, rp) and camera.position.is_finite()
+	var tracked: bool = sane and (left_hand as XRController3D).get_has_tracking_data() and (right_hand as XRController3D).get_has_tracking_data() and camera.position != Vector3.ZERO
 	if not tracked:
 		# Controllers asleep or the headset not tracked yet: hands do nothing (an untracked
 		# controller reports the floor of the room, which would grab the ground from below).
 		loco.reset_pending()
-		_tracked_world = [global_transform * left_hand.position, global_transform * right_hand.position]
+		if lp.is_finite() and rp.is_finite():
+			_tracked_world = [global_transform * lp, global_transform * rp]
 		_fall(delta)
 		_settle(Vector2(global_position.x, global_position.z))
 		for i in 2:
-			fists[i].transform = (left_hand if i == 0 else right_hand).transform
+			var ht: Transform3D = (left_hand if i == 0 else right_hand).transform
+			if ht.origin.is_finite() and _good_basis(ht.basis):
+				fists[i].transform = ht
 		return
 	gorilla_step(delta, [left_hand.position * 1.0, right_hand.position * 1.0])
 	for i in 2:
-		fists[i].transform = Transform3D((left_hand if i == 0 else right_hand).transform.basis, to_local(loco.follower[i]))
+		var gbas: Basis = (left_hand if i == 0 else right_hand).transform.basis
+		var fl: Vector3 = to_local(loco.follower[i])
+		if fl.is_finite():
+			fists[i].transform = Transform3D(gbas if _good_basis(gbas) else fists[i].transform.basis, fl)
 
 
 func _snap_turn(turn_x: float) -> void:

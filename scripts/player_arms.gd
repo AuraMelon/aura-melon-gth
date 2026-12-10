@@ -148,6 +148,8 @@ func _solve_arm(rig: Node3D, i: int, cv: Variant) -> void:
 	var bh: Basis = rot * hand_rest.basis
 	var fing_dir: Vector3 = bh.y.normalized()
 	var wrist: Vector3 = inv * (rig.fists[i].position) - fing_dir * PALM
+	if not (wrist.is_finite() and fing_dir.is_finite()):
+		return
 
 	var ua_r: Transform3D = rest_g[N("upperarm" + sfx)]
 	var fa_r: Transform3D = rest_g[N("forearm" + sfx)]
