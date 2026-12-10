@@ -253,10 +253,11 @@ func _vr_move(delta: float) -> void:
 		return
 	gorilla_step(delta, [left_hand.position * 1.0, right_hand.position * 1.0])
 	for i in 2:
-		var gbas: Basis = (left_hand if i == 0 else right_hand).transform.basis
-		var fl: Vector3 = to_local(loco.follower[i])
-		if fl.is_finite():
-			fists[i].transform = Transform3D(gbas if _good_basis(gbas) else fists[i].transform.basis, fl)
+		# The drawn hand is exactly where your controller is, always - even when the physics hand is
+		# stopped by the ground or a wall - so the arms never jitter or get yanked by a hard hit.
+		var ht: Transform3D = (left_hand if i == 0 else right_hand).transform
+		if ht.origin.is_finite() and _good_basis(ht.basis):
+			fists[i].transform = ht
 
 
 func _snap_turn(turn_x: float) -> void:

@@ -37,7 +37,9 @@ var _display: Label3D
 var _status_mat: StandardMaterial3D
 var _flash: float = 0.0
 var _flash_ok: bool = false
-var _down: Array = [null, null]  # what each fingertip is currently pressing (needs a release)
+var _down: Array = [null, null]
+const PRESS_COOLDOWN := 0.3      # seconds between presses (no accidental double taps)
+var _cool: float = 0.0
 
 var _panel: Node3D
 var _btns: Array = []            # {id, node, mat, toggle, local}
@@ -376,6 +378,7 @@ func _process(delta: float) -> void:
 		_flash -= delta
 		if _flash <= 0.0:
 			_refresh_display()
+	_cool = maxf(0.0, _cool - delta)
 	var p = main.player
 	if p == null or not is_instance_valid(p):
 		return
@@ -389,13 +392,15 @@ func _process(delta: float) -> void:
 				_down[i] = null
 				continue          # the menu is on the left hand: only the right hand presses it
 			hit = _poke(_btns, Vector2(0.075, 0.021), i)
-			if hit != null and _down[i] == null:
+			if hit != null and _down[i] == null and _cool <= 0.0:
+				_cool = PRESS_COOLDOWN
 				press_button(hit["id"])
 				if p.xr_active:
 					((p.left_hand if i == 0 else p.right_hand) as XRController3D).trigger_haptic_pulse(&"haptic", 200.0, 0.4, 0.05, 0.0)
 		elif near_pad:
 			hit = _poke(_keys, Vector2(0.027, 0.023), i)
-			if hit != null and _down[i] == null:
+			if hit != null and _down[i] == null and _cool <= 0.0:
+				_cool = PRESS_COOLDOWN
 				press_key(hit["label"])
 				(hit["node"] as Node3D).position.z = (hit["local"] as Vector3).z - 0.006
 				if p.xr_active:
