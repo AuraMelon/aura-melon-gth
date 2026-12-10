@@ -14,3 +14,8 @@
   licensed CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/). Used for the player's arms:
   only the arms are kept (torso, head and eyes removed) and they are posed by the game's IK.
   File: models/player_arms_gilla.glb.
+
+## Dreamcore houses
+- "Dreamcore House" by MrEffect_ (https://sketchfab.com/3d-models/dreamcore-house-ed671fbe04ac458cb04e3c2e76b380e4),
+  licensed CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/). File: models/dreamcore_house.glb (unchanged).
+- The eye picture on the houses (textures/dream_eye.png) was supplied by the game's owner.

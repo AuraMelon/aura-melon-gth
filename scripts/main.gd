@@ -481,6 +481,7 @@ func go_dream(fade: bool = true) -> void:
 	player.bound_center = Vector2(dreamcore.c.x, dreamcore.c.z)
 	player.bound_radius = 98.0
 	player.reset_motion()
+	dreamcore.reset_eyes()
 	player.ground_fn = func(x: float, z: float) -> float:
 		return dreamcore.c.y + dreamcore.height(x - dreamcore.c.x, z - dreamcore.c.z)
 	player.teleport_to(Vector2(dreamcore.spawn.x, dreamcore.spawn.z), PI)
@@ -508,7 +509,7 @@ func _face(dir: Vector3) -> void:
 
 
 ## Into the swirling hole: drop down the blue vortex, slide along the concrete shaft, come out in
-## Dreamcore (or, from the shed in Dreamcore, back home in the backyard).
+## Dreamcore (or, from behind the gate in Dreamcore, back home in the backyard).
 func ride_vortex(to_dream: bool) -> void:
 	if place == Place.SLIDING:
 		return
@@ -607,7 +608,8 @@ func _process(_delta: float) -> void:
 			var want: Environment = env_underwater if dreamcore.underwater(head) else env_dream
 			if world_env.environment != want:
 				world_env.environment = want
-			if Vector2(head.x - dreamcore.exit_pos.x, head.z - dreamcore.exit_pos.z).length() < 0.55 and head.y < dreamcore.exit_pos.y + 2.0:
+			dreamcore.check_touch([player.fist_world(0), player.fist_world(1)])
+			if Vector2(head.x - dreamcore.exit_pos.x, head.z - dreamcore.exit_pos.z).length() < 0.8 and head.y < dreamcore.exit_pos.y + 2.0:
 				ride_vortex(false)
 
 

@@ -1,9 +1,11 @@
 extends Node3D
 ## Dreamcore: you surface in a clear pond in the middle of soft, bright green rolling hills under
 ## a saturated blue sky full of round cartoon clouds. Worn dirt paths wander off over the hills to
-## an old water tower, a line of wooden telephone poles with sagging wires, and a little grey shed
-## behind a white picket fence. Nobody is here. A music box plays from nowhere.
-## Inside the shed a swirling hole in the floor takes you back home.
+## an old water tower, a line of wooden telephone poles with sagging wires, and five tall, empty
+## houses far apart. Nobody is here. A music box plays from nowhere.
+## Each house has one big eye on it (on the roof, a side, the front or the back). Touch an eye and
+## it turns red. When all five are red, the iron gate on the north hill swings open; behind it a
+## swirling hole takes you back home.
 
 const Geo = preload("res://scripts/world/geo.gd")
 const Mats = preload("res://scripts/world/mats.gd")
@@ -13,11 +15,21 @@ const SIZE := 240.0           # terrain square (metres)
 const CELL := 2.0             # render grid
 const POND_R := 10.0
 const WATER_Y := 0.0
+# where the five houses stand (local x, z) and which side of each its eye is on
+const HOUSE_SPOTS: Array = [[40.0, -30.0, "roof"], [-50.0, 8.0, "side"], [12.0, 52.0, "front"], [54.0, 2.0, "back"], [5.0, -62.0, "other side"]]
+const FLAT_SPOTS: Array = [[-42.0, -52.0, 6.5], [40.0, -30.0, 7.0], [-50.0, 8.0, 7.0], [12.0, 52.0, 7.0], [54.0, 2.0, 7.0], [5.0, -62.0, 7.0], [-29.0, 51.0, 8.0]]
 
 var c: Vector3                # origin (world)
 var spawn: Vector3            # pond floor, where you surface from
-var exit_pos: Vector3         # the hole in the shed floor (world)
-var shed_door: Vector3
+var exit_pos: Vector3         # the hole behind the gate (world)
+var gate_pos: Vector3         # just outside the gate (world)
+var houses: Array = []        # [{pos, yaw}]
+var eyes: Array = []          # [{pos, normal, mat, light, red}]
+var gate_open: bool = false
+var _leaves: Array = []       # the two gate leaves (pivots)
+var _tally: Array = []        # the five little eyes over the gate
+var _sfx: AudioStreamPlayer3D
+var _touch_sfx: AudioStreamPlayer
 var tower_pos: Vector3
 var geo
 var _paths: Array = []        # polylines of Vector2 (local x, z)
@@ -32,10 +44,13 @@ func build(_parent: Node3D, center: Vector3) -> void:
 	c = center
 	_rng.seed = 4242
 	_paths = [
-		[Vector2(2, 9), Vector2(6, 20), Vector2(3, 33), Vector2(-8, 45), Vector2(-26, 52), Vector2(-44, 50)],
-		[Vector2(7, -6), Vector2(17, -15), Vector2(27, -22), Vector2(33, -25)],
+		[Vector2(2, 9), Vector2(6, 20), Vector2(4, 33), Vector2(8, 44)],
+		[Vector2(4, 33), Vector2(-8, 40), Vector2(-19, 44), Vector2(-24, 46)],
+		[Vector2(7, -6), Vector2(17, -15), Vector2(27, -22), Vector2(34, -26)],
 		[Vector2(-7, -6), Vector2(-16, -19), Vector2(-27, -33), Vector2(-36, -44)],
-		[Vector2(9, 4), Vector2(24, 9), Vector2(40, 8), Vector2(58, 14), Vector2(70, 26)],
+		[Vector2(9, 4), Vector2(24, 5), Vector2(38, 4), Vector2(48, 3)],
+		[Vector2(-8, 2), Vector2(-24, 4), Vector2(-43, 7)],
+		[Vector2(1, -9), Vector2(3, -30), Vector2(4, -55)],
 	]
 	geo = Geo.new(self)
 	Mats.build(geo)
@@ -45,7 +60,8 @@ func build(_parent: Node3D, center: Vector3) -> void:
 	tower_pos = W(-42, -52)
 	_water_tower(tower_pos)
 	_poles()
-	_shed(Vector2(38, -29), deg_to_rad(-125.0))
+	_houses()
+	_gate(Vector2(-29.0, 51.0))
 	_bench(Vector2(-6.5, 12.5), deg_to_rad(200.0))
 	geo.commit(self, true)
 	spawn = c + Vector3(1.8, height(1.8, 8.6), 8.6)      # ankle-deep at the edge of the pond
@@ -63,8 +79,8 @@ func _hill(x: float, z: float, cx: float, cz: float, h: float, r: float) -> floa
 ## edge so you never see where the world stops; a round pond in the middle.
 func height(x: float, z: float) -> float:
 	var h: float = _raw(x, z)
-	# flat-ish ground for the shed and under the water tower
-	for spot: Array in [[38.0, -29.0, 6.0], [-42.0, -52.0, 6.5]]:
+	# flat-ish ground under the houses, the water tower and the gate
+	for spot: Array in FLAT_SPOTS:
 		var d0: float = Vector2(x - spot[0], z - spot[1]).length()
 		var k: float = clampf(1.0 - (d0 - spot[2]) / 7.0, 0.0, 1.0)
 		h = lerpf(h, _raw(spot[0], spot[1]), smoothstep(0.0, 1.0, k))
@@ -335,67 +351,247 @@ func _wire(a: Vector3, b: Vector3, sag: float) -> void:
 		last = p
 
 
-## The grey shed behind a little picket fence; its door faces `yaw`. A hole in its floor leads home.
-func _shed(p2: Vector2, yaw: float) -> void:
-	var o: Vector3 = W(p2.x, p2.y)
+## Five tall cream houses with red tile roofs (models/dreamcore_house.glb), all facing the pond.
+## Each gets one eye, on a different side.
+func _houses() -> void:
+	var scene: PackedScene = load("res://models/dreamcore_house.glb") as PackedScene
+	var eye_tex: Texture2D = load("res://textures/dream_eye.png")
+	for hs: Array in HOUSE_SPOTS:
+		var x: float = hs[0]
+		var z: float = hs[1]
+		var yaw: float = atan2(-x, -z)          # front (+Z) toward the pond
+		var base: Vector3 = W(x, z)
+		var b := Basis(Vector3.UP, yaw)
+		if scene != null:
+			var inst: Node3D = scene.instantiate() as Node3D
+			add_child(inst)
+			inst.global_transform = Transform3D(b, base)
+			for m in inst.find_children("*", "MeshInstance3D", true, false):
+				(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		# solid: walls plus the gable roof (its outline is convex)
+		var pts := PackedVector3Array()
+		for v: Vector3 in [Vector3(-2.9, -0.5, -4.6), Vector3(2.9, -0.5, -4.6), Vector3(-2.9, -0.5, 4.62), Vector3(2.9, -0.5, 4.62),
+				Vector3(-3.03, 5.5, -4.85), Vector3(3.03, 5.5, -4.85), Vector3(-3.03, 5.5, 4.85), Vector3(3.03, 5.5, 4.85),
+				Vector3(-3.03, 5.85, -4.85), Vector3(3.03, 5.85, -4.85), Vector3(-3.03, 5.85, 4.85), Vector3(3.03, 5.85, 4.85),
+				Vector3(0, 8.94, -4.85), Vector3(0, 8.94, 4.85)]:
+			pts.append(base + b * v)
+		geo.col_convex(pts)
+		# the eye
+		var where: String = hs[2]
+		var lp: Vector3
+		var ln: Vector3
+		match where:
+			"roof":
+				ln = Vector3(3.09, 3.03, 0.0).normalized()
+				lp = Vector3(1.55, 7.37, -1.6) + ln * 0.04
+			"side":
+				ln = Vector3(1, 0, 0)
+				lp = Vector3(2.93, 3.0, 0.0)
+			"front":
+				ln = Vector3(0, 0, 1)
+				lp = Vector3(0.0, 2.6, 4.66)
+			"back":
+				ln = Vector3(0, 0, -1)
+				lp = Vector3(0.0, 2.6, -4.61)
+			_:
+				ln = Vector3(-1, 0, 0)
+				lp = Vector3(-2.93, 3.0, 0.0)
+		_eye(base + b * lp, b * ln, eye_tex)
+		houses.append({"pos": base, "yaw": yaw})
+
+
+func _eye(pos: Vector3, n: Vector3, tex: Texture2D) -> void:
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(1.9, 1.28)
+	mi.mesh = q
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	m.alpha_scissor_threshold = 0.4
+	m.disable_fog = true
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var up: Vector3 = Vector3.UP - n * n.dot(Vector3.UP)
+	if up.length() < 0.1:
+		up = Vector3.FORWARD
+	up = up.normalized()
+	mi.transform = Transform3D(Basis(up.cross(n), up, n), pos)
+	add_child(mi)
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.1, 0.05)
+	l.light_energy = 2.5
+	l.omni_range = 6.0
+	l.position = pos + n * 0.8
+	l.visible = false
+	add_child(l)
+	eyes.append({"pos": pos, "normal": n, "mat": m, "light": l, "node": mi, "red": false})
+
+
+## The gate: a ring of tall old stone wall on the north hill with a pair of wrought-iron gates in
+## it, facing the pond. Five little eyes over the gate turn red one by one. Inside: the hole home.
+func _gate(p2: Vector2) -> void:
+	var cen: Vector3 = W(p2.x, p2.y)
+	var to_pond := Vector3(-p2.x, 0, -p2.y).normalized()
+	var yaw: float = atan2(to_pond.x, to_pond.z)
 	var b := Basis(Vector3.UP, yaw)
-	var L := func(v: Vector3) -> Vector3: return o + b * v
-	var sw: float = 3.6
-	var sd: float = 3.0
-	var wh: float = 2.4
-	var fy: float = 0.25
-	geo.rbox("concrete_plain", L.call(Vector3(0, fy * 0.5 - 0.2, -sd * 0.5)), Vector3(sw + 0.3, fy + 0.4, sd + 0.3), yaw, 0.04, true, false)
-	geo.box("boards_dark", L.call(Vector3(0, fy + 0.01, -sd * 0.5)), Vector3(sw - 0.2, 0.02, sd - 0.2), yaw, false)
-	var th: float = 0.1
-	# walls (door in the front wall)
-	var dw: float = 1.0
-	var dh: float = 1.95
-	geo.box("boards", L.call(Vector3(0, fy + wh * 0.5, -sd + th * 0.5)), Vector3(sw, wh, th), yaw, true, true)
+	var R: float = 5.5
+	var wall_h: float = 3.4
+	var gap: float = 1.5                       # half width of the opening
+	var ga: float = asin(gap / R)
+	var segs: int = 28
+	for k in segs:
+		var a0: float = TAU * float(k) / float(segs)
+		var a1: float = TAU * float(k + 1) / float(segs)
+		var am: float = (a0 + a1) * 0.5
+		# leave the opening where the ring faces the pond (local +Z = angle 0)
+		var ad: float = absf(wrapf(am, -PI, PI))
+		if ad < ga + 0.06:
+			continue
+		var lp := Vector3(sin(am) * R, 0, cos(am) * R)
+		var wp: Vector3 = cen + b * lp
+		var gy: float = minf(height(wp.x - c.x, wp.z - c.z), cen.y - c.y) + c.y
+		var len: float = 2.0 * R * sin((a1 - a0) * 0.5) + 0.08
+		geo.rbox("rock", Vector3(wp.x, gy + wall_h * 0.5 - 0.4, wp.z), Vector3(len, wall_h + 0.8, 0.6), yaw + am, 0.05, true, false)
+		geo.rbox("concrete_plain", Vector3(wp.x, gy + wall_h + 0.45, wp.z), Vector3(len + 0.02, 0.14, 0.75), yaw + am, 0.03, false, false)
+	# an unseen lid so the wall cannot just be climbed over
+	geo.col_box(cen + Vector3(0, wall_h + 0.9, 0), Vector3(R * 2.0 + 1.0, 0.3, R * 2.0 + 1.0), yaw)
+	# pillars with caps and lanterns either side of the opening
 	for sx in [-1.0, 1.0]:
-		geo.box("boards", L.call(Vector3(sx * (sw * 0.5 - th * 0.5), fy + wh * 0.5, -sd * 0.5)), Vector3(th, wh, sd), yaw, true, true)
-		var seg_w: float = (sw - dw) * 0.5
-		geo.box("boards", L.call(Vector3(sx * (dw * 0.5 + seg_w * 0.5), fy + wh * 0.5, -th * 0.5)), Vector3(seg_w, wh, th), yaw, true, true)
-	geo.box("boards", L.call(Vector3(0, fy + dh + (wh - dh) * 0.5, -th * 0.5)), Vector3(dw, wh - dh, th), yaw, true, true)
-	# door frame and the door hanging open
+		var pp: Vector3 = cen + b * Vector3(sx * (gap + 0.25), 0, R - 0.05)
+		geo.rbox("rock", pp + Vector3(0, 1.85, 0), Vector3(0.7, 4.3, 0.7), yaw, 0.05, true, false)
+		geo.rbox("concrete_plain", pp + Vector3(0, 4.1, 0), Vector3(0.9, 0.2, 0.9), yaw, 0.04, false, false)
+		geo.lathe("concrete_plain", pp + Vector3(0, 4.2, 0), [Vector2(0, 0), Vector2(0.25, 0), Vector2(0.18, 0.3), Vector2(0.0, 0.45)], 10)
+	# lintel over the gate, with the five little eyes
+	var lint: Vector3 = cen + b * Vector3(0, 3.65, R - 0.05)
+	geo.rbox("metal_black", lint, Vector3(gap * 2.0 + 0.2, 0.12, 0.08), yaw, 0.02, false, false)
+	geo.rbox("metal_black", lint + Vector3(0, 0.55, 0), Vector3(gap * 2.0 + 0.2, 0.08, 0.08), yaw, 0.02, false, false)
+	var tex: Texture2D = load("res://textures/dream_eye.png")
+	for k in 5:
+		var mi := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(0.42, 0.28)
+		mi.mesh = q
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = tex
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		m.alpha_scissor_threshold = 0.4
+		m.albedo_color = Color(0.35, 0.35, 0.35)
+		mi.material_override = m
+		mi.transform = Transform3D(b, lint + b * Vector3((float(k) - 2.0) * 0.55, 0.28, 0.06))
+		add_child(mi)
+		_tally.append(m)
+	# the two iron leaves, hinged on the pillars
 	for sx in [-1.0, 1.0]:
-		geo.box("picket", L.call(Vector3(sx * (dw * 0.5 + 0.04), fy + dh * 0.5, 0.01)), Vector3(0.08, dh, 0.12), yaw, false)
-	geo.box("picket", L.call(Vector3(0, fy + dh + 0.04, 0.01)), Vector3(dw + 0.16, 0.08, 0.12), yaw, false)
-	geo.box("boards_dark", L.call(Vector3(dw * 0.5 + 0.45, fy + dh * 0.5, 0.42)), Vector3(0.05, dh - 0.05, 0.95), yaw + 0.35, true, true)
-	# gable roof along the door axis, with a small overhang
-	var ov: float = 0.3
-	var ry: float = fy + wh
-	var rh: float = 1.1
-	var hw: float = sw * 0.5 + ov
-	for sx in [-1.0, 1.0]:
-		var e1: Vector3 = L.call(Vector3(sx * hw, ry - ov * 0.4, ov))
-		var e2: Vector3 = L.call(Vector3(sx * hw, ry - ov * 0.4, -sd - ov))
-		var r1: Vector3 = L.call(Vector3(0, ry + rh, ov))
-		var r2: Vector3 = L.call(Vector3(0, ry + rh, -sd - ov))
-		Vortex._dq(geo, "shingle_dark", e1, e2, r2, r1)
-		var e1b: Vector3 = e1 + Vector3(0, -0.08, 0)
-		var e2b: Vector3 = e2 + Vector3(0, -0.08, 0)
-		Vortex._dq(geo, "picket", e1, e1b, e2b, e2)
-	for zz in [0.0, -sd]:
-		geo.tri("boards", L.call(Vector3(-sw * 0.5, ry, zz + (0.002 if zz == 0.0 else -0.002))), L.call(Vector3(sw * 0.5, ry, zz + (0.002 if zz == 0.0 else -0.002))), L.call(Vector3(0, ry + rh * (sw * 0.5) / hw, zz + (0.002 if zz == 0.0 else -0.002))))
-		geo.tri("boards", L.call(Vector3(sw * 0.5, ry, zz)), L.call(Vector3(-sw * 0.5, ry, zz)), L.call(Vector3(0, ry + rh * (sw * 0.5) / hw, zz)))
-	var pts := PackedVector3Array()
-	for v: Vector3 in [Vector3(-hw, ry - 0.2, ov), Vector3(hw, ry - 0.2, ov), Vector3(-hw, ry - 0.2, -sd - ov), Vector3(hw, ry - 0.2, -sd - ov), Vector3(0, ry + rh, ov), Vector3(0, ry + rh, -sd - ov)]:
-		pts.append(L.call(v))
-	geo.col_convex(pts)
-	# a small four-pane window on one side
-	var wv: Vector3 = L.call(Vector3(sw * 0.5 + 0.01, fy + 1.45, -sd * 0.5))
-	geo.box("picket", wv, Vector3(0.06, 0.75, 0.85), yaw, false)
-	geo.box("glass", wv + b * Vector3(0.02, 0, 0), Vector3(0.04, 0.6, 0.7), yaw, false)
-	geo.box("picket", wv + b * Vector3(0.045, 0, 0), Vector3(0.02, 0.6, 0.04), yaw, false)
-	geo.box("picket", wv + b * Vector3(0.045, 0, 0), Vector3(0.02, 0.04, 0.7), yaw, false)
-	# the hole home, in the middle of the floor
-	exit_pos = L.call(Vector3(0, fy + 0.02, -sd * 0.55))
-	Vortex.make_hole(self, geo, exit_pos, 0.62, "boards_dark")
-	shed_door = L.call(Vector3(0, 0, 1.0))
-	# picket fence: a little yard in front of the door, open where the path comes in
-	var fence: Array = [Vector3(-3.4, 0, 0.3), Vector3(-3.4, 0, 4.6), Vector3(-0.8, 0, 4.6)]
-	_fence(L, fence)
-	_fence(L, [Vector3(0.8, 0, 4.6), Vector3(3.4, 0, 4.6), Vector3(3.4, 0, 0.3)])
+		var pv := Node3D.new()
+		pv.transform = Transform3D(b, cen + b * Vector3(sx * gap, 0, R - 0.05))
+		pv.set_meta("yaw0", yaw)
+		add_child(pv)
+		var lg = Geo.new(pv)
+		Mats.build(lg)
+		lg.far_hide = 0.0
+		var lw: float = gap - 0.03
+		var gy0: float = 0.15
+		for yy in [gy0, 1.6, 3.1]:
+			lg.box("metal_black", Vector3(-sx * lw * 0.5, yy, 0), Vector3(lw, 0.07, 0.07), 0.0, false, false)
+		lg.box("metal_black", Vector3(-sx * 0.04, 1.7, 0), Vector3(0.08, 3.3, 0.08), 0.0, false, false)
+		lg.box("metal_black", Vector3(-sx * (lw - 0.04), 1.7, 0), Vector3(0.08, 3.3, 0.08), 0.0, false, false)
+		var nb: int = 9
+		for k in nb:
+			var bx: float = -sx * lw * (float(k) + 0.5) / float(nb)
+			lg.cyl("metal_black", Vector3(bx, gy0, 0), Vector3(bx, 3.3, 0), 0.018, 0.018, 5, false, false)
+			lg.lathe("metal_black", Vector3(bx, 3.3, 0), [Vector2(0, 0), Vector2(0.04, 0), Vector2(0.0, 0.16)], 5)
+			# a curl between the middle and top rails
+			lg.lathe("metal_black", Vector3(bx, 2.35, 0), [Vector2(0.0, -0.1), Vector2(0.06, 0.0), Vector2(0.0, 0.1)], 6)
+		lg.commit(pv, false)
+		var body := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = Vector3(lw, 3.4, 0.12)
+		cs.shape = bs
+		cs.position = Vector3(-sx * lw * 0.5, 1.7, 0)
+		body.add_child(cs)
+		pv.add_child(body)
+		_leaves.append(pv)
+	gate_pos = cen + b * Vector3(0, 0, R + 2.5)
+	exit_pos = cen + Vector3(0, 0.02, 0)
+	Vortex.make_hole(self, geo, exit_pos, 0.9, "rock")
+	_sfx = AudioStreamPlayer3D.new()
+	_sfx.stream = load("res://audio/creak.wav")
+	_sfx.unit_size = 12.0
+	_sfx.position = cen + b * Vector3(0, 2.0, R)
+	add_child(_sfx)
+	_touch_sfx = AudioStreamPlayer.new()
+	_touch_sfx.stream = load("res://audio/tap.wav")
+	_touch_sfx.pitch_scale = 0.45
+	_touch_sfx.volume_db = 2.0
+	add_child(_touch_sfx)
+
+
+## Close the gate and make every eye normal again (each visit starts fresh).
+func reset_eyes() -> void:
+	gate_open = false
+	for e: Dictionary in eyes:
+		e["red"] = false
+		(e["mat"] as StandardMaterial3D).albedo_color = Color(1, 1, 1)
+		(e["light"] as OmniLight3D).visible = false
+	for m: StandardMaterial3D in _tally:
+		m.albedo_color = Color(0.35, 0.35, 0.35)
+	for k in _leaves.size():
+		(_leaves[k] as Node3D).rotation.y = (_leaves[k] as Node3D).get_meta("yaw0", (_leaves[k] as Node3D).rotation.y)
+
+
+func red_count() -> int:
+	var n: int = 0
+	for e: Dictionary in eyes:
+		if e["red"]:
+			n += 1
+	return n
+
+
+func touch_eye(i: int) -> void:
+	var e: Dictionary = eyes[i]
+	if e["red"]:
+		return
+	e["red"] = true
+	(e["mat"] as StandardMaterial3D).albedo_color = Color(1.6, 0.12, 0.08)
+	(e["light"] as OmniLight3D).visible = true
+	_touch_sfx.play()
+	var n: int = red_count()
+	for k in _tally.size():
+		(_tally[k] as StandardMaterial3D).albedo_color = Color(1.6, 0.12, 0.08) if k < n else Color(0.35, 0.35, 0.35)
+	if n == eyes.size():
+		open_gate()
+
+
+func open_gate() -> void:
+	if gate_open:
+		return
+	gate_open = true
+	_sfx.play()
+	for k in _leaves.size():
+		var pv: Node3D = _leaves[k]
+		if not pv.has_meta("yaw0"):
+			pv.set_meta("yaw0", pv.rotation.y)
+		var sx: float = -1.0 if k == 0 else 1.0
+		var tw: Tween = pv.create_tween()
+		tw.tween_property(pv, "rotation:y", float(pv.get_meta("yaw0")) - sx * deg_to_rad(105.0), 3.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
+## Hands touching eyes (world positions of both hands).
+func check_touch(hands: Array) -> void:
+	for i in eyes.size():
+		var e: Dictionary = eyes[i]
+		if e["red"]:
+			continue
+		for h: Vector3 in hands:
+			var off: Vector3 = h - (e["pos"] as Vector3)
+			var along: float = off.dot(e["normal"])
+			if along < 0.45 and along > -0.3 and (off - (e["normal"] as Vector3) * along).length() < 0.85:
+				touch_eye(i)
+				break
 
 
 func _fence(L: Callable, pts: Array) -> void:

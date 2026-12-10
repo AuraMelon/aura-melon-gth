@@ -90,12 +90,29 @@ func _ready() -> void:
 		p.teleport_to(Vector2(dc.c.x + 10.0, dc.c.z + 16.0), PI * 0.1)
 		p.camera.rotation.x = 0.15
 		await _shot("dream_poles")
-		var sd: Vector3 = dc.shed_door
-		var e: Vector3 = dc.exit_pos
-		var dir: Vector3 = (sd - e).normalized()
-		p.teleport_to(Vector2(sd.x + dir.x * 6.0, sd.z + dir.z * 6.0), atan2(dir.x, dir.z))
-		p.camera.rotation.x = 0.0
-		await _shot("dream_shed")
+		var gp: Vector3 = dc.gate_pos
+		var ex: Vector3 = dc.exit_pos
+		var dir: Vector3 = (gp - ex).normalized()
+		p.teleport_to(Vector2(gp.x + dir.x * 6.0, gp.z + dir.z * 6.0), atan2(dir.x, dir.z))
+		p.camera.rotation.x = 0.1
+		await _shot("dream_gate")
+		for k in 5:
+			var e: Dictionary = dc.eyes[k]
+			var n: Vector3 = e["normal"]
+			var pp: Vector3 = (e["pos"] as Vector3) + Vector3(n.x, 0, n.z).normalized() * 9.0 if absf(n.y) < 0.9 else (e["pos"] as Vector3)
+			if k == 0:
+				pp = (e["pos"] as Vector3) + Vector3(n.x, 0, n.z).normalized() * 12.0
+			p.teleport_to(Vector2(pp.x, pp.z), atan2(n.x, n.z))
+			p.camera.rotation.x = 0.35 if k == 0 else 0.12
+			if k == 2:
+				dc.touch_eye(2)
+			await _shot("dream_house%d" % k)
+		for k in 5:
+			dc.touch_eye(k)
+		await get_tree().create_timer(3.5).timeout
+		p.teleport_to(Vector2(gp.x + dir.x * 6.0, gp.z + dir.z * 6.0), atan2(dir.x, dir.z))
+		p.camera.rotation.x = 0.1
+		await _shot("dream_gate_open")
 	if _want("ride"):
 		main.go_forest(false)
 		var hp: Vector3 = main.forest.hole_pos

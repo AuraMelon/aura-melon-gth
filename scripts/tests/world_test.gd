@@ -104,7 +104,7 @@ func _ready() -> void:
 	p.teleport_to(Vector2(ex.x, ex.z))
 	await _frames(100)
 	_check(main.place == main.Place.TOWN and bh.contains(p.camera.global_position) and absf(p.ground_h - 3.4) < 0.06, "the blue portal in the forest takes you back upstairs in the black house")
-	# --- Dreamcore: you surface in the pond, the hills are solid, the shed hole takes you home
+	# --- Dreamcore: you surface in the pond, the hills are solid, the eyes open the gate
 	main.go_dream(false)
 	await _frames(10)
 	var dc = main.dreamcore
@@ -135,17 +135,39 @@ func _ready() -> void:
 	p.teleport_to(Vector2(tw.x + 3.3, tw.z), NAN, tw.y + 30.0)
 	await _frames(30)
 	_check(p.ground_h > tw.y + 12.5, "you can stand on the water tower's balcony (ground %.2f)" % (p.ground_h - tw.y))
-	var sd: Vector3 = dc.shed_door
-	p.teleport_to(Vector2(sd.x, sd.z))
+	# the eyes: touching one turns it red; the gate stays shut until all five are red
+	_check(dc.houses.size() == 5 and dc.eyes.size() == 5, "five houses, one eye each")
+	var gp: Vector3 = dc.gate_pos
+	p.teleport_to(Vector2(gp.x, gp.z))
 	await _frames(10)
-	_check(p.ground_h > -1.0, "the shed's yard is walkable")
-	var ex2: Vector3 = dc.exit_pos
-	p.teleport_to(Vector2(ex2.x, ex2.z), NAN, ex2.y + 2.0)
-	await _frames(20)
-	_check(main.place == main.Place.SLIDING, "the hole in the shed floor pulls you in (place %d)" % main.place)
+	var ex0: Vector3 = dc.exit_pos
+	p.sim_input = Vector2(0, 1)
+	_face_toward(p, ex0)
+	await _frames(240)
+	p.sim_input = Vector2.ZERO
+	_check(main.place == main.Place.DREAM, "the shut gate keeps you out")
+	for k in dc.eyes.size():
+		var e: Dictionary = dc.eyes[k]
+		var hp2: Vector3 = (e["pos"] as Vector3) + (e["normal"] as Vector3) * 0.3
+		p.teleport_to(Vector2(hp2.x + (e["normal"] as Vector3).x * 0.8, hp2.z + (e["normal"] as Vector3).z * 0.8))
+		await _frames(3)
+		p.right_hand.global_position = hp2
+		await _frames(3)
+		p.right_hand.position = Vector3(0.28, 0.45, -0.35)
+		_check(e["red"], "touching the %s eye turns it red" % ["roof", "side", "front", "back", "other side"][k])
+		if k < 4:
+			_check(not dc.gate_open, "the gate stays shut with %d of 5 red" % (k + 1))
+	_check(dc.gate_open, "all five red: the gate opens")
+	await _frames(200)
+	p.teleport_to(Vector2(gp.x, gp.z))
+	await _frames(10)
+	p.sim_input = Vector2(0, 1)
+	_face_toward(p, ex0)
+	await _frames(300)
+	p.sim_input = Vector2.ZERO
+	_check(main.place == main.Place.SLIDING, "through the open gate, the hole pulls you in (place %d)" % main.place)
 	await _frames(560)
 	_check(main.place == main.Place.TOWN, "and drops you back home in the town (place %d)" % main.place)
-
 	# --- the hidden hole in the forest drops you through the vortex into Dreamcore
 	main.go_forest(false)
 	await _frames(10)
@@ -215,3 +237,8 @@ func _owner_test() -> void:
 	om.set_unlocked(false)
 	_check(p.loco.max_speed == main.Config.MAX_SPEED, "locking turns the mods off")
 
+
+
+func _face_toward(p, target: Vector3) -> void:
+	var d: Vector3 = target - p.camera.global_position
+	p.teleport_to(Vector2(p.camera.global_position.x, p.camera.global_position.z), atan2(-d.x, -d.z))
