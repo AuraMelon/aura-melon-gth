@@ -6,7 +6,8 @@ extends RefCounted
 ## "forearm"/"lowerarm", "index_1"/"index1"...), so any similar humanoid arm rig works.
 
 var PALM := 0.038                # wrist -> palm centre (the controller grip sits in the palm)
-const MAX_STRETCH := 1.3
+const MAX_STRETCH := 1.6
+const SCALE := 0.72          # the arms model is drawn a bit smaller than it was made
 
 var node: Node3D = null
 var sk: Skeleton3D = null
@@ -82,9 +83,28 @@ func update(rig: Node3D, yaw: float, curl: Array) -> void:
 	if node == null or sk == null:
 		return
 	var rot := Basis(Vector3.UP, yaw + PI)
-	node.transform = Transform3D(rot, rig.camera.position - rot * shoulder_drop)
+	node.transform = Transform3D(rot.scaled(Vector3.ONE * SCALE), rig.camera.position - rot * shoulder_drop * SCALE)
 	for i in 2:
-		_solve_arm(rig, i, float(curl[i]))
+		_solve_arm(rig, i, curl[i])
+
+
+## World positions of the fingertips of hand i (index, other finger, thumb). Used for pressing
+## buttons; they never collide with the world.
+func tips(i: int) -> Array:
+	var out: Array = []
+	if node == null or sk == null:
+		return out
+	var sfx: String = sides[i]
+	var xf: Transform3D = sk.global_transform
+	for f in fingers + ["thumb"]:
+		var a: String = N("%s2%s" % [f, sfx])
+		var b: String = N("%s3%s" % [f, sfx])
+		if not (bi.has(a) and bi.has(b)):
+			continue
+		var pa: Vector3 = xf * sk.get_bone_global_pose(bi[a]).origin
+		var pb: Vector3 = xf * sk.get_bone_global_pose(bi[b]).origin
+		out.append(pb + (pb - pa) * 0.9)
+	return out
 
 
 func N(cn: String) -> String:
@@ -105,7 +125,11 @@ func _curl_bone(name: String, ang: float) -> void:
 	sk.set_bone_pose_rotation(i, q * Quaternion(Vector3.RIGHT, ang))
 
 
-func _solve_arm(rig: Node3D, i: int, g: float) -> void:
+func _solve_arm(rig: Node3D, i: int, cv: Variant) -> void:
+	# cv: [index, other fingers, thumb] curl 0..1 (or one number for all)
+	var ci: float = float(cv[0]) if cv is Array else float(cv)
+	var co: float = float(cv[1]) if cv is Array else float(cv)
+	var ct: float = float(cv[2]) if cv is Array else float(cv)
 	var sfx: String = sides[i]
 	var side_x: float = 1.0 if i == 0 else -1.0
 	var k: float = -1.0 if i == 0 else 1.0                        # hand chirality
@@ -173,8 +197,9 @@ func _solve_arm(rig: Node3D, i: int, g: float) -> void:
 	if sgn == 0.0:
 		sgn = 1.0
 	var amts: Array = [0.8, 1.1, 0.9]
-	for f in fingers:
+	for fi in fingers.size():
+		var g: float = ci if fi == 0 else co
 		for j in 3:
-			_curl_bone(N("%s%d%s" % [f, j + 1, sfx]), float(amts[j]) * g * sgn * curl_sign)
+			_curl_bone(N("%s%d%s" % [fingers[fi], j + 1, sfx]), float(amts[j]) * g * sgn * curl_sign)
 	for j in 3:
-		_curl_bone(N("thumb%d%s" % [j + 1, sfx]), 0.45 * g * sgn * curl_sign)
+		_curl_bone(N("thumb%d%s" % [j + 1, sfx]), [0.35, 0.7, 0.6][j] * ct * sgn * curl_sign)

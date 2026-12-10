@@ -349,20 +349,25 @@ func _action(id: String) -> void:
 
 # ------------------------------------------------------------------ poking
 
-## Fingertip i in world space (a little in front of the grip, along where the hand points).
-func _tip(i: int) -> Vector3:
+## Fingertips of hand i in world space. Only these press keys and menu buttons; the fingers have
+## no collision with the ground or walls (only the hand does).
+func _tips(i: int) -> Array:
 	var p = main.player
-	var hb: Basis = p.global_transform.basis * p.hand_basis(i)
-	return p.fist_world(i) + (-hb.z) * (0.07 if p.xr_active else 0.0)
+	var t: Array = []
+	if p.arms != null and p.xr_active:
+		t = p.arms.tips(i)
+	if t.is_empty():
+		t = [p.fist_world(i)]
+	return t
 
 
 func _poke(targets: Array, half: Vector2, i: int) -> Variant:
-	var tip: Vector3 = _tip(i)
-	for t: Dictionary in targets:
-		var n: Node3D = t["node"]
-		var l: Vector3 = n.global_transform.affine_inverse() * tip
-		if absf(l.x) < half.x and absf(l.y) < half.y and l.z < 0.012 and l.z > -0.06:
-			return t
+	for tip: Vector3 in _tips(i):
+		for t: Dictionary in targets:
+			var n: Node3D = t["node"]
+			var l: Vector3 = n.global_transform.affine_inverse() * tip
+			if absf(l.x) < half.x and absf(l.y) < half.y and l.z < 0.012 and l.z > -0.06:
+				return t
 	return null
 
 

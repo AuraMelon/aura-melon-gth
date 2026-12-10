@@ -97,6 +97,8 @@ func _ready() -> void:
 	player.xr_active = xr_active
 	add_child(player)
 	player.hand_tapped.connect(_on_tap)
+	if OS.has_feature("android"):
+		_quest_perf()
 	_build_overlay()
 	_build_audio()
 	_ride_light = OmniLight3D.new()
@@ -301,6 +303,21 @@ func _build_environment() -> void:
 	moon.rotation = Vector3(deg_to_rad(-40.0), deg_to_rad(30.0), 0.0)
 	moon.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	add_child(moon)
+
+
+## On the headset every millisecond counts (a slow frame makes your hands stutter and the world
+## judder): no real-time shadows (the contact shadows are baked in) and no bloom/colour passes.
+func _quest_perf() -> void:
+	for e: Environment in [env_day, env_indoor, env_dusk, env_forest, env_dream, env_underwater, env_tunnel]:
+		if e != null:
+			e.glow_enabled = false
+			e.adjustment_enabled = false
+	sun.shadow_enabled = false
+	var ds: Node = dreamcore.get_node_or_null("DreamSun")
+	if ds != null:
+		(ds as DirectionalLight3D).shadow_enabled = false
+	for l in find_children("*", "OmniLight3D", true, false):
+		(l as OmniLight3D).shadow_enabled = false
 
 
 func _use_env(kind: String) -> void:

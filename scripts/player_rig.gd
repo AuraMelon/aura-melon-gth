@@ -37,7 +37,7 @@ var _drop: float = 0.6
 var _last_offset: float = 0.0
 var _calib_t: float = 0.0
 var _yaw: float = 0.0
-var _curl: Array[float] = [0.0, 0.0]
+var _curl: Array = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]   # per hand: index, other finger, thumb
 var debug_curl = null            # renders/tests: force the finger curl
 var _was_touching: Array[bool] = [false, false]
 var _tap_cd: Array[float] = [0.0, 0.0]       # Gorilla Tag style: a hand can only tap again after a short cooldown
@@ -47,6 +47,7 @@ var _wait_ground: int = 0
 const NO_GROUND := -100000.0      # "nothing under you" from _ground_below
 var _drop_from: float = 60.0
 var _sky: float = 0.0          # frames to wait for the physics world after a teleport
+var _grounded: bool = false
 var _last_head: Vector3 = Vector3.ZERO
 var _head_ok: bool = false       # _last_head is valid (false right after a teleport)
 var noclip: bool = false         # owner menu
@@ -336,6 +337,13 @@ func _settle(prev_xz: Vector2) -> void:
 		loco.velocity = vel
 	ground_h = g
 	var fy: float = _floor_y()
+	if _grounded and not fly and global_position.y > fy and global_position.y - fy < 0.3 and vel.y < 0.6:
+		# walking down a slope or off a low step: stay on the ground instead of hopping down it
+		# in little falls (that made the view bob and shake on the hills)
+		global_position.y = fy
+		_grounded = true
+	else:
+		_grounded = false
 	if fly:
 		if global_position.y < fy:
 			global_position.y = fy
@@ -347,6 +355,7 @@ func _settle(prev_xz: Vector2) -> void:
 			global_position.y += minf(under, maxf(under * minf(1.0, 16.0 * dt), 1.5 * dt))
 		else:
 			global_position.y = fy
+		_grounded = true
 		if vel.y < 0.0:
 			vel.y = 0.0
 			loco.velocity.y = 0.0
@@ -507,11 +516,16 @@ func _update_arms() -> void:
 	var fwd: Vector3 = -camera.transform.basis.z
 	if Vector2(fwd.x, fwd.z).length() > 0.25:
 		_yaw = atan2(-fwd.x, -fwd.z)
+	# each finger has its own button: trigger = pointer finger, grip = second finger,
+	# Y (left) / B (right) = thumb
 	for i in 2:
-		var target: float = 0.0
+		var want: Array = [0.0, 0.0, 0.0]
 		if xr_active:
-			target = clampf(((left_hand if i == 0 else right_hand) as XRController3D).get_float("grip"), 0.0, 1.0)
+			var ctl: XRController3D = (left_hand if i == 0 else right_hand) as XRController3D
+			want = [clampf(ctl.get_float("trigger"), 0.0, 1.0), clampf(ctl.get_float("grip"), 0.0, 1.0), 1.0 if ctl.is_button_pressed("by_button") else 0.0]
 		if debug_curl != null:
-			target = float(debug_curl[i])
-		_curl[i] = move_toward(_curl[i], target, 0.2)
+			var dc: float = float(debug_curl[i])
+			want = [dc, dc, dc]
+		for f in 3:
+			_curl[i][f] = move_toward(float(_curl[i][f]), float(want[f]), 0.2)
 	arms.update(self, _yaw, _curl)

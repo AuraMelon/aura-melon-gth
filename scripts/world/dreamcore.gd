@@ -243,12 +243,13 @@ uniform sampler2D sand_tex : source_color, filter_linear_mipmap_anisotropic, rep
 uniform vec3 seg_a[16];
 uniform vec3 seg_b[16];
 uniform int seg_n = 0;
+uniform vec4 seg_c = vec4(0.0, 0.0, 0.0, -1.0);   // bounding sphere of the cut
 uniform float seg_r = 1.4;
 varying vec3 wp;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	// the purple slide runs just under the hill near its way out: no grass inside the tube
-	for (int i = 0; i < seg_n; i++) {
+	for (int i = 0; i < seg_n && length(wp - seg_c.xyz) < seg_c.w; i++) {
 		vec3 ab = seg_b[i] - seg_a[i];
 		float t = clamp(dot(wp - seg_a[i], ab) / dot(ab, ab), 0.0, 1.0);
 		if (length(wp - (seg_a[i] + ab * t)) < seg_r) discard;
@@ -730,3 +731,11 @@ func cut_for_tube(points: Array, r: float) -> void:
 	_terrain_mat.set_shader_parameter("seg_b", b)
 	_terrain_mat.set_shader_parameter("seg_n", a.size())
 	_terrain_mat.set_shader_parameter("seg_r", r)
+	var cen := Vector3.ZERO
+	for q: Vector3 in points:
+		cen += q
+	cen /= float(maxi(points.size(), 1))
+	var rad: float = 0.0
+	for q: Vector3 in points:
+		rad = maxf(rad, cen.distance_to(q))
+	_terrain_mat.set_shader_parameter("seg_c", Vector4(cen.x, cen.y, cen.z, rad + r + 0.5))
