@@ -22,5 +22,5 @@ const WORLD_RADIUS := 115.0        # the neighbourhood is fenced in by fog and a
 const INTRO_CENTER := Vector3(0.0, 0.0, 600.0)
 const FOREST_CENTER := Vector3(0.0, 0.0, -1500.0)
 
-const DREAM_FROM_HOLE := Vector3(0.0, -70.0, -205.0)   # Dreamcore centre, from the slide mouth in the forest
+const DREAM_FROM_HOLE := Vector3(0.0, -70.0, -328.0)   # Dreamcore centre, from the slide mouth in the forest
 const TUNNEL_CENTER := Vector3(-1500.0, 0.0, 0.0)

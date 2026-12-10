@@ -76,7 +76,9 @@ func _ready() -> void:
 	dreamcore.name = "Dreamcore"
 	add_child(dreamcore)
 	# Dreamcore lies deep under the ground beyond the forest's edge, at the bottom of the slide.
+	var t_dc: int = Time.get_ticks_msec()
 	dreamcore.build(self, forest.hole_pos + Config.DREAM_FROM_HOLE)
+	print("Dreamcore built in %d ms" % (Time.get_ticks_msec() - t_dc))
 	dreamcore.set_active(false)
 	slide = Slide.new()
 	slide.name = "PurpleSlide"
@@ -536,7 +538,7 @@ func _dream_setup() -> void:
 	if not _dream_music.playing:
 		_dream_music.play()
 	player.bound_center = Vector2(dreamcore.c.x, dreamcore.c.z)
-	player.bound_radius = 98.0
+	player.bound_radius = 215.0
 	player.reset_motion()
 	dreamcore.reset_eyes()
 	player.ground_fn = func(x: float, z: float) -> float:

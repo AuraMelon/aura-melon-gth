@@ -11,15 +11,25 @@ const Geo = preload("res://scripts/world/geo.gd")
 const Mats = preload("res://scripts/world/mats.gd")
 const Vortex = preload("res://scripts/world/vortex.gd")
 
-const SIZE := 240.0           # terrain square (metres)
-const CELL := 2.0             # render grid
+const SIZE := 480.0           # terrain square (metres)
+const CELL := 4.0             # render grid (collision is every 2 m)
+const COL_STEP := 2.0
+const EDGE_R := 175.0         # the ring of tall hills that hides the end of the world starts here
+const HOUSE_R := 105.0        # the five houses stand evenly round the pond at this distance
 const POND_R := 10.0
 const WATER_Y := 0.0
 # where the five houses stand (local x, z) and which side of each its eye is on
-const HOUSE_SPOTS: Array = [[40.0, -30.0, "roof"], [-50.0, 8.0, "side"], [12.0, 52.0, "front"], [54.0, 2.0, "back"], [5.0, -62.0, "other side"]]
+const HOUSE_SIDES: Array = ["roof", "side", "front", "back", "other side"]
+const HOUSE_ANGLES: Array = [36.0, 108.0, 180.0, 252.0, 324.0]   # degrees round the pond (0 = toward the slide)
+const TOWER_AT := Vector2(-35.0, -49.0)
+const GATE_AT := Vector2(88.0, -122.0)
 const SLIDE_X := 0.0          # where the purple slide comes out (local x)
-const SLIDE_WALL_Z := 84.0    # ...through a stone wall facing the pond at this local z
-const FLAT_SPOTS: Array = [[-42.0, -52.0, 6.5], [40.0, -30.0, 7.0], [-50.0, 8.0, 7.0], [12.0, 52.0, 7.0], [54.0, 2.0, 7.0], [5.0, -62.0, 7.0], [-29.0, 51.0, 8.0]]
+const SLIDE_WALL_Z := 178.0   # ...through a stone wall facing the pond at this local z
+var flat_spots: Array = []     # [x, z, radius, height] flattened ground (houses, tower, gate)
+var hills: Array = []          # [x, z, height, radius]
+var fence_runs: Array = []
+var _hdata := PackedFloat32Array()   # ground heights every 2 m (what the collision uses)
+var _hm: int = 0
 
 var c: Vector3                # origin (world)
 var spawn: Vector3            # pond floor, where you surface from
@@ -46,30 +56,85 @@ func W(x: float, z: float, up: float = 0.0) -> Vector3:
 func build(_parent: Node3D, center: Vector3) -> void:
 	c = center
 	_rng.seed = 4242
-	_paths = [
-		[Vector2(2, 9), Vector2(6, 20), Vector2(4, 33), Vector2(8, 44)],
-		[Vector2(4, 33), Vector2(-8, 40), Vector2(-19, 44), Vector2(-24, 46)],
-		[Vector2(7, -6), Vector2(17, -15), Vector2(27, -22), Vector2(34, -26)],
-		[Vector2(-7, -6), Vector2(-16, -19), Vector2(-27, -33), Vector2(-36, -44)],
-		[Vector2(9, 4), Vector2(24, 5), Vector2(38, 4), Vector2(48, 3)],
-		[Vector2(-8, 2), Vector2(-24, 4), Vector2(-43, 7)],
-		[Vector2(1, -9), Vector2(3, -30), Vector2(4, -55)],
-	]
+	_layout()
 	geo = Geo.new(self)
 	Mats.build(geo)
 	geo.far_hide = 0.0
 	_terrain()
 	_pond()
-	tower_pos = W(-42, -52)
+	_path_ribbons()
+	tower_pos = W(TOWER_AT.x, TOWER_AT.y)
 	_water_tower(tower_pos)
 	_poles()
 	_houses()
-	_gate(Vector2(-29.0, 51.0))
+	_fences()
+	_gate(GATE_AT)
 	_slide_wall()
 	_bench(Vector2(-6.5, 12.5), deg_to_rad(200.0))
 	geo.commit(self, true)
 	spawn = c + Vector3(1.8, height(1.8, 8.6), 8.6)      # ankle-deep at the edge of the pond
 	_add_sky_light()
+
+
+# ------------------------------------------------------------------ layout
+
+func house_at(k: int) -> Vector2:
+	var a: float = deg_to_rad(float(HOUSE_ANGLES[k]))
+	return Vector2(sin(a), cos(a)) * HOUSE_R
+
+
+## Where everything goes: random rolling hills (kept off the pond, houses, paths' ends), the flat
+## spots, the dirt paths from the pond out to every house, the tower and the gate.
+func _layout() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 9917
+	var keep_clear: Array = [Vector2(0, 0)]
+	for k in 5:
+		keep_clear.append(house_at(k))
+	keep_clear.append(TOWER_AT)
+	keep_clear.append(GATE_AT)
+	hills.clear()
+	var tries: int = 0
+	while hills.size() < 26 and tries < 400:
+		tries += 1
+		var a: float = r.randf() * TAU
+		var d: float = sqrt(r.randf()) * (EDGE_R - 10.0)
+		var p := Vector2(sin(a), cos(a)) * d
+		var rad: float = r.randf_range(14.0, 34.0)
+		var ok: bool = p.length() > 28.0 + rad * 0.6
+		for q: Vector2 in keep_clear:
+			if p.distance_to(q) < rad * 0.7 + 8.0:
+				ok = false
+		if ok:
+			hills.append([p.x, p.y, r.randf_range(4.0, 13.0), rad])
+	flat_spots.clear()
+	for k in 5:
+		var hp: Vector2 = house_at(k)
+		flat_spots.append([hp.x, hp.y, 7.5, 0.0])
+	flat_spots.append([TOWER_AT.x, TOWER_AT.y, 7.0, 0.0])
+	flat_spots.append([GATE_AT.x, GATE_AT.y, 8.5, 0.0])
+	for fs: Array in flat_spots:
+		fs[3] = _raw(fs[0], fs[1])
+	# paths: gently wandering lines from the pond's edge to each place
+	_paths.clear()
+	var targets: Array = []
+	for k in 5:
+		targets.append(house_at(k) * ((HOUSE_R - 7.0) / HOUSE_R))
+	targets.append(TOWER_AT * 0.88)
+	targets.append(GATE_AT * ((GATE_AT.length() - 7.5) / GATE_AT.length()))
+	targets.append(Vector2(SLIDE_X, SLIDE_WALL_Z - 6.0))
+	for ti in targets.size():
+		var t: Vector2 = targets[ti]
+		var dir: Vector2 = t.normalized()
+		var side := Vector2(-dir.y, dir.x)
+		var start: Vector2 = dir * (POND_R + 6.0)
+		var n: int = maxi(3, int(start.distance_to(t) / 9.0))
+		var pl: Array = []
+		for k in n + 1:
+			var u: float = float(k) / float(n)
+			var wob: float = sin(u * PI) * (5.0 * sin(u * 5.0 + float(ti) * 1.7) + 2.5 * sin(u * 11.0 + float(ti)))
+			pl.append(start.lerp(t, u) + side * wob)
+		_paths.append(pl)
 
 
 # ------------------------------------------------------------------ terrain
@@ -84,10 +149,15 @@ func _hill(x: float, z: float, cx: float, cz: float, h: float, r: float) -> floa
 func height(x: float, z: float) -> float:
 	var h: float = _raw(x, z)
 	# flat-ish ground under the houses, the water tower and the gate
-	for spot: Array in FLAT_SPOTS:
-		var d0: float = Vector2(x - spot[0], z - spot[1]).length()
-		var k: float = clampf(1.0 - (d0 - spot[2]) / 7.0, 0.0, 1.0)
-		h = lerpf(h, _raw(spot[0], spot[1]), smoothstep(0.0, 1.0, k))
+	for spot: Array in flat_spots:
+		var dx: float = x - float(spot[0])
+		var dz: float = z - float(spot[1])
+		var lim: float = float(spot[2]) + 7.0
+		if dx * dx + dz * dz > lim * lim:
+			continue
+		var d0: float = sqrt(dx * dx + dz * dz)
+		var k: float = clampf(1.0 - (d0 - float(spot[2])) / 7.0, 0.0, 1.0)
+		h = lerpf(h, float(spot[3]), smoothstep(0.0, 1.0, k))
 	# a steep bank at the north edge: the purple slide bursts out of a stone wall in it
 	var bxa: float = absf(x - SLIDE_X)
 	if z > SLIDE_WALL_Z + 0.5 and bxa < 19.0:
@@ -140,10 +210,16 @@ func _slide_wall() -> void:
 
 func _raw(x: float, z: float) -> float:
 	var h: float = 1.6 * sin(x * 0.045 + 0.7) * cos(z * 0.038 - 0.3) + 1.2 * sin((x + z) * 0.03 + 1.9) + 0.5 * sin(x * 0.09) * sin(z * 0.075)
-	h += _hill(x, z, -46, -26, 6.5, 22.0) + _hill(x, z, 42, -58, 8.5, 24.0) + _hill(x, z, 58, 26, 5.5, 18.0)
-	h += _hill(x, z, -32, 54, 7.5, 22.0) + _hill(x, z, 12, 62, 4.0, 16.0) + _hill(x, z, -70, 10, 6.0, 20.0)
+	h += 2.2 * sin(x * 0.017 + 2.0) * sin(z * 0.021 + 0.4)
+	for hl: Array in hills:
+		var dx: float = x - float(hl[0])
+		var dz: float = z - float(hl[1])
+		var rr: float = float(hl[3])
+		var d2: float = (dx * dx + dz * dz) / (rr * rr)
+		if d2 < 9.0:
+			h += float(hl[2]) * exp(-d2)
 	var r: float = sqrt(x * x + z * z)
-	h += pow(clampf((r - 72.0) / 38.0, 0.0, 1.0), 1.6) * 24.0
+	h += pow(clampf((r - EDGE_R) / 55.0, 0.0, 1.0), 1.6) * 30.0
 	return h
 
 
@@ -163,73 +239,173 @@ func _path_mask(x: float, z: float) -> float:
 
 
 func _terrain() -> void:
-	var n: int = int(SIZE / CELL)
 	var half: float = SIZE * 0.5
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var hs: Array = []
-	var cols: Array = []
-	for iz in n + 1:
-		var row_h: Array = []
-		var row_c: Array = []
-		for ix in n + 1:
-			var x: float = -half + float(ix) * CELL
-			var z: float = -half + float(iz) * CELL
-			row_h.append(height(x, z))
-			var pm: float = _path_mask(x, z)
-			var r: float = sqrt(x * x + z * z)
-			var sand: float = clampf((POND_R + 1.5 - r) / 2.5, 0.0, 1.0)
-			row_c.append(Color(1.0, pm, sand, 1.0))
-		hs.append(row_h)
-		cols.append(row_c)
-	for iz in n + 1:
-		for ix in n + 1:
-			var x: float = -half + float(ix) * CELL
-			var z: float = -half + float(iz) * CELL
-			var hx0: float = hs[iz][maxi(ix - 1, 0)]
-			var hx1: float = hs[iz][mini(ix + 1, n)]
-			var hz0: float = hs[maxi(iz - 1, 0)][ix]
-			var hz1: float = hs[mini(iz + 1, n)][ix]
-			var nrm := Vector3(hx0 - hx1, 2.0 * CELL, hz0 - hz1).normalized()
-			st.set_normal(nrm)
-			st.set_color(cols[iz][ix])
-			st.set_uv(Vector2(x, z))
-			st.add_vertex(Vector3(x, hs[iz][ix], z))
-	for iz in n:
-		for ix in n:
-			var i0: int = iz * (n + 1) + ix
-			var i1: int = i0 + 1
-			var i2: int = i0 + (n + 1)
-			var i3: int = i2 + 1
-			st.add_index(i0)
-			st.add_index(i1)
-			st.add_index(i2)
-			st.add_index(i1)
-			st.add_index(i3)
-			st.add_index(i2)
-	var mi := MeshInstance3D.new()
-	mi.name = "Hills"
-	mi.mesh = st.commit()
-	mi.position = c
-	_terrain_mat = _terrain_material()
-	mi.material_override = _terrain_mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
-	# collision: a 1 m heightmap of the same function
-	var hm := HeightMapShape3D.new()
-	var m: int = int(SIZE) + 1
-	hm.map_width = m
-	hm.map_depth = m
+	var m: int = int(SIZE / COL_STEP) + 1
 	var data := PackedFloat32Array()
 	data.resize(m * m)
 	for iz in m:
 		for ix in m:
-			data[iz * m + ix] = height(-half + float(ix), -half + float(iz))
-	hm.map_data = data
+			data[iz * m + ix] = height(-half + float(ix) * COL_STEP, -half + float(iz) * COL_STEP)
+	_hdata = data
+	_hm = m
+	_terrain_mat = _terrain_material()
+	# render mesh: every other collision sample, in 8 x 8 chunks so most of it is culled
+	var step: int = int(CELL / COL_STEP)
+	var n: int = (m - 1) / step
+	var chunks: int = 8
+	var per: int = n / chunks
+	var H := func(ix: int, iz: int) -> float: return data[clampi(iz, 0, m - 1) * m + clampi(ix, 0, m - 1)]
+	for cz in chunks:
+		for cx in chunks:
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			for iz in range(cz * per, cz * per + per + 1):
+				for ix in range(cx * per, cx * per + per + 1):
+					var gx: int = ix * step
+					var gz: int = iz * step
+					var nrm := Vector3(H.call(gx - step, gz) - H.call(gx + step, gz), 2.0 * CELL, H.call(gx, gz - step) - H.call(gx, gz + step)).normalized()
+					st.set_normal(nrm)
+					st.add_vertex(Vector3(-half + float(gx) * COL_STEP, H.call(gx, gz), -half + float(gz) * COL_STEP))
+			var w: int = per + 1
+			for iz in per:
+				for ix in per:
+					var i0: int = iz * w + ix
+					st.add_index(i0)
+					st.add_index(i0 + 1)
+					st.add_index(i0 + w)
+					st.add_index(i0 + 1)
+					st.add_index(i0 + w + 1)
+					st.add_index(i0 + w)
+			var mi := MeshInstance3D.new()
+			mi.name = "Hills_%d_%d" % [cx, cz]
+			mi.mesh = st.commit()
+			mi.position = c
+			mi.material_override = _terrain_mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(mi)
+	# collision: a 2 m heightmap (scaled x2, so heights are stored halved)
+	var hm := HeightMapShape3D.new()
+	hm.map_width = m
+	hm.map_depth = m
+	var half_data := PackedFloat32Array()
+	half_data.resize(m * m)
+	for i in m * m:
+		half_data[i] = data[i] / COL_STEP
+	hm.map_data = half_data
 	var cs := CollisionShape3D.new()
 	cs.shape = hm
 	cs.position = c
+	cs.scale = Vector3.ONE * COL_STEP
 	geo.body.add_child(cs)
+
+
+## Height of the drawn hills at local x, z (they are triangles between samples 4 m apart, so they
+## can sit a little above or below the smooth hill function).
+func mesh_height(x: float, z: float) -> float:
+	var half: float = SIZE * 0.5
+	var fx: float = (x + half) / CELL
+	var fz: float = (z + half) / CELL
+	var ix: int = clampi(int(floor(fx)), 0, int(SIZE / CELL) - 1)
+	var iz: int = clampi(int(floor(fz)), 0, int(SIZE / CELL) - 1)
+	var u: float = clampf(fx - float(ix), 0.0, 1.0)
+	var v: float = clampf(fz - float(iz), 0.0, 1.0)
+	var st: int = int(CELL / COL_STEP)
+	var H := func(a: int, b: int) -> float: return _hdata[(b * st) * _hm + a * st]
+	var h00: float = H.call(ix, iz)
+	var h10: float = H.call(ix + 1, iz)
+	var h01: float = H.call(ix, iz + 1)
+	var h11: float = H.call(ix + 1, iz + 1)
+	# same split as the mesh: (i0, i1, i2) and (i1, i3, i2)
+	if u + v <= 1.0:
+		return h00 + (h10 - h00) * u + (h01 - h00) * v
+	return h11 + (h01 - h11) * (1.0 - u) + (h10 - h11) * (1.0 - v)
+
+
+## The dirt paths: ragged-edged ribbons of dirt laid on the grass.
+func _path_ribbons() -> void:
+	for pl: Array in _paths:
+		var pts: Array = []
+		for i in pl.size() - 1:
+			var a: Vector2 = pl[i]
+			var b: Vector2 = pl[i + 1]
+			var n: int = maxi(1, int(a.distance_to(b) / 1.2))
+			for k in n:
+				pts.append(a.lerp(b, float(k) / float(n)))
+		pts.append(pl[pl.size() - 1])
+		for i in pts.size() - 1:
+			var a: Vector2 = pts[i]
+			var b: Vector2 = pts[i + 1]
+			var d: Vector2 = (b - a).normalized()
+			var sd := Vector2(-d.y, d.x)
+			var wa: float = 1.25 + 0.35 * sin(a.x * 1.3 + a.y * 0.7) + 0.25 * sin(a.y * 2.1)
+			var wb: float = 1.25 + 0.35 * sin(b.x * 1.3 + b.y * 0.7) + 0.25 * sin(b.y * 2.1)
+			var A := func(p: Vector2) -> Vector3: return c + Vector3(p.x, maxf(height(p.x, p.y), mesh_height(p.x, p.y)) + 0.07, p.y)
+			geo.quad("dirt_path", A.call(a - sd * wa), A.call(a + sd * wa), A.call(b + sd * wb), A.call(b - sd * wb))
+			geo.quad("dirt_path", A.call(b - sd * wb), A.call(b + sd * wb), A.call(a + sd * wa), A.call(a - sd * wa))
+
+
+## Odd lengths of fence standing about on the hills for no reason: white pickets and grey boards,
+## some leaning, some with gaps.
+func _fences() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 5150
+	var avoid: Array = [[Vector2.ZERO, 22.0], [TOWER_AT, 12.0], [GATE_AT, 14.0], [Vector2(SLIDE_X, SLIDE_WALL_Z), 26.0]]
+	for k in 5:
+		avoid.append([house_at(k), 13.0])
+	var made: int = 0
+	var tries: int = 0
+	while made < 22 and tries < 300:
+		tries += 1
+		var a: float = r.randf() * TAU
+		var d: float = r.randf_range(26.0, EDGE_R - 8.0)
+		var p := Vector2(sin(a), cos(a)) * d
+		var ok: bool = true
+		for av: Array in avoid:
+			if p.distance_to(av[0]) < float(av[1]) + 8.0:
+				ok = false
+		if not ok:
+			continue
+		var yaw: float = r.randf() * TAU
+		var dir := Vector2(sin(yaw), cos(yaw))
+		var len1: float = r.randf_range(5.0, 14.0)
+		var pts: Array = [p, p + dir * len1]
+		if r.randf() < 0.45:
+			var turn: float = (PI * 0.5) * (1.0 if r.randf() < 0.5 else -1.0)
+			pts.append(pts[1] + dir.rotated(turn) * r.randf_range(3.0, 9.0))
+		var world: Array = []
+		for q: Vector2 in pts:
+			world.append(q)
+		if r.randf() < 0.6:
+			_fence(func(v: Vector2) -> Vector3: return c + Vector3(v.x, 0.0, v.y), world)
+		else:
+			_board_fence(world, r)
+		fence_runs.append(pts)
+		made += 1
+
+
+## A grey post-and-board fence along pts (local x, z), a few boards missing.
+func _board_fence(pts: Array, r: RandomNumberGenerator) -> void:
+	for i in pts.size() - 1:
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[i + 1]
+		var ln: float = a.distance_to(b)
+		var n: int = maxi(1, int(ln / 2.4))
+		var fy: float = atan2(b.x - a.x, b.y - a.y)
+		for k in n + 1:
+			var p: Vector2 = a.lerp(b, float(k) / float(n))
+			geo.rbox("boards_dark", W(p.x, p.y, 0.55), Vector3(0.14, 1.25, 0.14), fy, 0.02, true, false)
+		for k in n:
+			var p0: Vector2 = a.lerp(b, float(k) / float(n))
+			var p1: Vector2 = a.lerp(b, float(k + 1) / float(n))
+			var mid: Vector2 = (p0 + p1) * 0.5
+			for ry in [0.35, 0.75, 1.1]:
+				if r.randf() < 0.12:
+					continue                     # a missing board
+				var g0: float = height(p0.x, p0.y)
+				var g1: float = height(p1.x, p1.y)
+				var y: float = (g0 + g1) * 0.5 + ry
+				geo.rbox("boards", c + Vector3(mid.x, y, mid.y), Vector3(0.04, 0.16, p0.distance_to(p1) + 0.1), fy, 0.01, false, false)
+			geo.col_box(c + Vector3(mid.x, (height(p0.x, p0.y) + height(p1.x, p1.y)) * 0.5 + 0.6, mid.y), Vector3(0.12, 1.2, p0.distance_to(p1)), fy)
 
 
 func _terrain_material() -> ShaderMaterial:
@@ -245,6 +421,7 @@ uniform vec3 seg_b[16];
 uniform int seg_n = 0;
 uniform vec4 seg_c = vec4(0.0, 0.0, 0.0, -1.0);   // bounding sphere of the cut
 uniform float seg_r = 1.4;
+uniform vec4 pond = vec4(0.0, 0.0, 0.0, 11.5);
 varying vec3 wp;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
@@ -261,9 +438,8 @@ void fragment() {
 	vec3 d = texture(dirt_tex, q / 3.0).rgb * vec3(1.18, 1.05, 0.92);
 	vec3 s = texture(sand_tex, q / 2.5).rgb * vec3(1.45, 1.35, 1.05);
 	float edge = texture(grass_tex, q * 0.9).g - 0.45;
-	float pm = smoothstep(0.42, 0.58, COLOR.g + edge * 0.5);
-	vec3 col = mix(g, d, pm);
-	col = mix(col, s, smoothstep(0.2, 0.7, COLOR.b + edge * 0.3));
+	float sand = clamp((pond.w - length(wp.xz - pond.xz)) / 2.5, 0.0, 1.0);
+	vec3 col = mix(g, s, smoothstep(0.2, 0.7, sand + edge * 0.3));
 	ALBEDO = col;
 	ROUGHNESS = 0.95;
 }
@@ -272,6 +448,7 @@ void fragment() {
 	m.set_shader_parameter("grass_tex", load("res://textures/dreamgrass.png"))
 	m.set_shader_parameter("dirt_tex", load("res://textures/dirt.png"))
 	m.set_shader_parameter("sand_tex", load("res://textures/dirt.png"))
+	m.set_shader_parameter("pond", Vector4(c.x, c.y, c.z, POND_R + 1.5))
 	return m
 
 
@@ -327,6 +504,8 @@ func _water_tower(base: Vector3) -> void:
 			var p11: Vector3 = base + Vector3(cos(a1) * r1, y1, sin(a1) * r1)
 			geo.cyl("tower_metal", p00, p11, 0.035, 0.035, 5, false, false)
 			geo.cyl("tower_metal", p01, p10, 0.035, 0.035, 5, false, false)
+			geo.col_capsule(p00, p11, 0.06)       # every bar can be grabbed
+			geo.col_capsule(p01, p10, 0.06)
 			geo.cyl("tower_metal", p10, p11, 0.06, 0.06, 6, false, false)
 			geo.col_capsule(p10, p11, 0.07)
 	# the tank: a drum with a conical roof, a balcony ring round its base
@@ -344,6 +523,8 @@ func _water_tower(base: Vector3) -> void:
 		var a2: float = TAU * float(i + 1) / 20.0
 		var pb: Vector3 = tb + Vector3(cos(a2) * 3.75, 1.0, sin(a2) * 3.75)
 		geo.cyl("tower_metal", pa + Vector3(0, 1.0, 0), pb, 0.035, 0.035, 5, false, false)
+		geo.col_capsule(pa + Vector3(0, 1.0, 0), pb, 0.05)
+		geo.col_capsule(pa, pa + Vector3(0, 1.0, 0), 0.04)
 	# balcony floor + tank are solid (you can climb up and walk round)
 	for i in 12:
 		var a: float = TAU * (float(i) + 0.5) / 12.0
@@ -355,6 +536,17 @@ func _water_tower(base: Vector3) -> void:
 	tank_cs.shape = tank_sh
 	tank_cs.position = tb + Vector3(0, 2.1, 0)
 	geo.body.add_child(tank_cs)
+	# the conical roof is solid too (climb right to the top)
+	var cone := PackedVector3Array()
+	for i in 12:
+		var a: float = TAU * float(i) / 12.0
+		cone.append(tb + Vector3(cos(a) * 3.0, 3.7, sin(a) * 3.0))
+		cone.append(tb + Vector3(cos(a) * 3.0, 3.55, sin(a) * 3.0))
+	cone.append(tb + Vector3(0, 5.35, 0))
+	geo.col_convex(cone)
+	# an eye on the tank, looking toward the pond
+	var tn := Vector3(-base.x + c.x, 0, -base.z + c.z).normalized()
+	_eye(tb + Vector3(0, 2.0, 0) + tn * 2.93, tn, load("res://textures/dream_eye.png"), 2.93, tb + Vector3(0, 2.0, 0))
 	# a ladder up one leg
 	var la: Vector3 = base + Vector3(spread * 0.72, 0, 0)
 	var lb: Vector3 = tb + Vector3(3.0, 0, 0)
@@ -363,15 +555,18 @@ func _water_tower(base: Vector3) -> void:
 	for k in 40:
 		var p: Vector3 = la.lerp(lb, (float(k) + 0.5) / 40.0)
 		geo.cyl("tower_metal", p + Vector3(0, 0, -0.25), p + Vector3(0, 0, 0.25), 0.018, 0.018, 4, false, false)
-	geo.col_capsule(la, lb, 0.12)
+		if k % 2 == 0:
+			geo.col_capsule(p + Vector3(0, 0, -0.25), p + Vector3(0, 0, 0.25), 0.04)    # rungs to grab
+	for sx in [-0.25, 0.25]:
+		geo.col_capsule(la + Vector3(0, 0, sx), lb + Vector3(0, 0, sx), 0.05)
 
 
 func _poles() -> void:
 	var prev: Array = []
-	var count: int = 10
+	var count: int = 21
 	for i in count:
-		var x: float = -76.0 + float(i) * 16.5
-		var z: float = 22.0 + 7.0 * sin(x * 0.035) - 0.08 * x
+		var x: float = -170.0 + float(i) * 17.0
+		var z: float = 14.0 + 8.0 * sin(x * 0.02) - 0.05 * x
 		var base: Vector3 = W(x, z, -0.4)
 		var h: float = 8.5
 		var lean := Vector3(_rng.randf_range(-0.25, 0.25), 0, _rng.randf_range(-0.25, 0.25))
@@ -415,9 +610,10 @@ func _wire(a: Vector3, b: Vector3, sag: float) -> void:
 func _houses() -> void:
 	var scene: PackedScene = load("res://models/dreamcore_house.glb") as PackedScene
 	var eye_tex: Texture2D = load("res://textures/dream_eye.png")
-	for hs: Array in HOUSE_SPOTS:
-		var x: float = hs[0]
-		var z: float = hs[1]
+	for hk in 5:
+		var hp: Vector2 = house_at(hk)
+		var x: float = hp.x
+		var z: float = hp.y
 		var yaw: float = atan2(-x, -z)          # front (+Z) toward the pond
 		var base: Vector3 = W(x, z)
 		var b := Basis(Vector3.UP, yaw)
@@ -436,7 +632,7 @@ func _houses() -> void:
 			pts.append(base + b * v)
 		geo.col_convex(pts)
 		# the eye
-		var where: String = hs[2]
+		var where: String = HOUSE_SIDES[hk]
 		var lp: Vector3
 		var ln: Vector3
 		match where:
@@ -459,24 +655,45 @@ func _houses() -> void:
 		houses.append({"pos": base, "yaw": yaw})
 
 
-func _eye(pos: Vector3, n: Vector3, tex: Texture2D) -> void:
+## An eye at pos facing n. With curve_r it is wrapped round a vertical cylinder (the tank) whose
+## axis passes through axis_c.
+func _eye(pos: Vector3, n: Vector3, tex: Texture2D, curve_r: float = 0.0, axis_c: Vector3 = Vector3.ZERO) -> void:
 	var mi := MeshInstance3D.new()
+	var curved_mesh: ArrayMesh = null
+	if curve_r > 0.0:
+		var right: Vector3 = Vector3.UP.cross(n).normalized()
+		var span: float = 1.9 / curve_r
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var cols: int = 10
+		for i in cols:
+			for e in [[i, 0], [i + 1, 0], [i + 1, 1], [i, 0], [i + 1, 1], [i, 1]]:
+				var u: float = float(e[0]) / float(cols)
+				var v: float = float(e[1])
+				var ang: float = (u - 0.5) * span
+				var dir: Vector3 = n * cos(ang) + right * sin(ang)
+				st.set_uv(Vector2(u, 1.0 - v))
+				st.set_normal(dir)
+				st.add_vertex(axis_c + dir * (curve_r + 0.03) + Vector3.UP * (v - 0.5) * 1.28)
+		curved_mesh = st.commit()
 	var q := QuadMesh.new()
 	q.size = Vector2(1.9, 1.28)
-	mi.mesh = q
+	mi.mesh = q if curved_mesh == null else curved_mesh
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = tex
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 	m.alpha_scissor_threshold = 0.4
 	m.disable_fog = true
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var up: Vector3 = Vector3.UP - n * n.dot(Vector3.UP)
 	if up.length() < 0.1:
 		up = Vector3.FORWARD
 	up = up.normalized()
-	mi.transform = Transform3D(Basis(up.cross(n), up, n), pos)
+	if curved_mesh == null:
+		mi.transform = Transform3D(Basis(up.cross(n), up, n), pos)
 	add_child(mi)
 	var l := OmniLight3D.new()
 	l.light_color = Color(1.0, 0.1, 0.05)
@@ -527,10 +744,11 @@ func _gate(p2: Vector2) -> void:
 	geo.rbox("metal_black", lint, Vector3(gap * 2.0 + 0.2, 0.12, 0.08), yaw, 0.02, false, false)
 	geo.rbox("metal_black", lint + Vector3(0, 0.55, 0), Vector3(gap * 2.0 + 0.2, 0.08, 0.08), yaw, 0.02, false, false)
 	var tex: Texture2D = load("res://textures/dream_eye.png")
-	for k in 5:
+	var ne: int = eyes.size()
+	for k in ne:
 		var mi := MeshInstance3D.new()
 		var q := QuadMesh.new()
-		q.size = Vector2(0.42, 0.28)
+		q.size = Vector2(0.42, 0.28) * (5.0 / float(maxi(ne, 5)))
 		mi.mesh = q
 		var m := StandardMaterial3D.new()
 		m.albedo_texture = tex
@@ -539,7 +757,7 @@ func _gate(p2: Vector2) -> void:
 		m.alpha_scissor_threshold = 0.4
 		m.albedo_color = Color(0.35, 0.35, 0.35)
 		mi.material_override = m
-		mi.transform = Transform3D(b, lint + b * Vector3((float(k) - 2.0) * 0.55, 0.28, 0.06))
+		mi.transform = Transform3D(b, lint + b * Vector3((float(k) - float(ne - 1) * 0.5) * 0.55 * (5.0 / float(maxi(ne, 5))), 0.28, 0.06))
 		add_child(mi)
 		_tally.append(m)
 	# the two iron leaves, hinged on the pillars

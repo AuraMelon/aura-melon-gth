@@ -268,3 +268,4 @@ void fragment() {
 	pond.shader = pss
 	add.call("pond_water", pond, 1.0)
 	add.call("sand", _std("dirt", Color(1.35, 1.25, 1.0), 1.0), 2.5)
+	add.call("dirt_path", _std("dirt", Color(1.18, 1.05, 0.92), 1.0), 3.0)

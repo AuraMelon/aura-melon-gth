@@ -136,7 +136,7 @@ func _ready() -> void:
 	await _frames(30)
 	_check(p.ground_h > tw.y + 12.5, "you can stand on the water tower's balcony (ground %.2f)" % (p.ground_h - tw.y))
 	# the eyes: touching one turns it red; the gate stays shut until all five are red
-	_check(dc.houses.size() == 5 and dc.eyes.size() == 5, "five houses, one eye each")
+	_check(dc.houses.size() == 5 and dc.eyes.size() == 6, "five houses and the water tower, one eye each")
 	var gp: Vector3 = dc.gate_pos
 	p.teleport_to(Vector2(gp.x, gp.z))
 	await _frames(10)
@@ -154,9 +154,9 @@ func _ready() -> void:
 		p.right_hand.global_position = hp2
 		await _frames(3)
 		p.right_hand.position = Vector3(0.28, 0.45, -0.35)
-		_check(e["red"], "touching the %s eye turns it red" % ["roof", "side", "front", "back", "other side"][k])
-		if k < 4:
-			_check(not dc.gate_open, "the gate stays shut with %d of 5 red" % (k + 1))
+		_check(e["red"], "touching eye %d turns it red" % (k + 1))
+		if k < dc.eyes.size() - 1:
+			_check(not dc.gate_open, "the gate stays shut with %d of %d red" % [k + 1, dc.eyes.size()])
 	_check(dc.gate_open, "all five red: the gate opens")
 	await _frames(200)
 	p.teleport_to(Vector2(gp.x, gp.z))
@@ -194,7 +194,7 @@ func _ready() -> void:
 	_check(Vector2(out.x - sl.exit_pos.x, out.z - sl.exit_pos.z).length() < 3.0 and Vector2(out.x - dc.spawn.x, out.z - dc.spawn.z).length() > 40.0, "you come out of the hillside at the edge, not at the pond")
 	await _frames(120)
 	var gr: float = dc.c.y + dc.height(p.camera.global_position.x - dc.c.x, p.camera.global_position.z - dc.c.z)
-	_check(main.place == main.Place.DREAM and absf(p.ground_h - gr) < 0.5 and Vector2(p.camera.global_position.x - dc.c.x, p.camera.global_position.z - dc.c.z).length() < 85.0, "and land on the grass inside Dreamcore (ground %.2f)" % (p.ground_h - gr))
+	_check(main.place == main.Place.DREAM and absf(p.ground_h - gr) < 0.5 and Vector2(p.camera.global_position.x - dc.c.x, p.camera.global_position.z - dc.c.z).length() < dc.SLIDE_WALL_Z, "and land on the grass inside Dreamcore (ground %.2f)" % (p.ground_h - gr))
 
 	# --- the forest chaser: silent, only comes for you inside its radius, and catches
 	var got := [false]
