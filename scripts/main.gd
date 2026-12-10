@@ -549,6 +549,7 @@ func _leave_dream() -> void:
 	_torch.visible = false
 	dreamcore.set_active(false)
 	player.ground_fn = Callable()
+	player.ropes = []
 	tunnel.root.visible = false
 
 
@@ -581,6 +582,7 @@ func _dream_setup() -> void:
 	dreamcore.reset_eyes()
 	player.ground_fn = func(x: float, z: float) -> float:
 		return dreamcore.c.y + dreamcore.height(x - dreamcore.c.x, z - dreamcore.c.z)
+	player.ropes = dreamcore.ropes
 
 
 ## Down the purple slide: drop into the pipe in the forest floor and really slide, all the way

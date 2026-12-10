@@ -10,6 +10,7 @@ extends Node3D
 const Geo = preload("res://scripts/world/geo.gd")
 const Mats = preload("res://scripts/world/mats.gd")
 const Vortex = preload("res://scripts/world/vortex.gd")
+const Rope = preload("res://scripts/world/rope.gd")
 
 const SIZE := 800.0           # terrain square (metres)
 const CELL := 5.0             # render grid (collision is every 2.5 m)
@@ -21,9 +22,9 @@ signal dark_ended
 signal caught
 
 const POND_R := 10.0
-# The lights-out: 30 s after the first eye goes red the lights go out for 20 s and a huge thing
+# The lights-out: 90 s after the first eye goes red the lights go out for 20 s and a huge thing
 # hunts you. Only the pond is safe.
-const DARK_DELAY := 30.0
+const DARK_DELAY := 90.0
 const DARK_TIME := 20.0
 const MONSTER_HEIGHT := 9.0       # metres (the model is scaled to this)
 const MONSTER_SPEED := 6.8        # you can just outrun it (7.5 flat out)
@@ -62,12 +63,15 @@ var geo
 var _paths: Array = []        # polylines of Vector2 (local x, z)
 var _rng := RandomNumberGenerator.new()
 var dark: bool = false
+var ropes: Array = []
 var _count_t: float = -1.0
 var _dark_t: float = 0.0
 var _dark_done: bool = false
 var _monster: Node3D
 var _manim: AnimationPlayer
 var _msteps: AudioStreamPlayer3D
+var _mvoice: AudioStreamPlayer3D
+var _anim_acc: float = 0.0
 var _mcaught_t: float = 0.0
 var _terrain_mat: ShaderMaterial
 
@@ -610,18 +614,14 @@ func _water_tower(base: Vector3) -> void:
 	# an eye on the tank, looking toward the pond
 	var tn := Vector3(-base.x + c.x, 0, -base.z + c.z).normalized()
 	_eye(tb + Vector3(0, 2.0, 0) + tn * 2.93, tn, load("res://textures/dream_eye.png"), 2.93, tb + Vector3(0, 2.0, 0))
-	# a ladder up one leg
-	var la: Vector3 = base + Vector3(spread * 0.72, 0, 0)
-	var lb: Vector3 = tb + Vector3(3.0, 0, 0)
-	for sx in [-0.25, 0.25]:
-		geo.cyl("tower_metal", la + Vector3(0, 0, sx), lb + Vector3(0, 0, sx), 0.03, 0.03, 5, false, false)
-	for k in 40:
-		var p: Vector3 = la.lerp(lb, (float(k) + 0.5) / 40.0)
-		geo.cyl("tower_metal", p + Vector3(0, 0, -0.25), p + Vector3(0, 0, 0.25), 0.018, 0.018, 4, false, false)
-		if k % 2 == 0:
-			geo.col_capsule(p + Vector3(0, 0, -0.25), p + Vector3(0, 0, 0.25), 0.04)    # rungs to grab
-	for sx in [-0.25, 0.25]:
-		geo.col_capsule(la + Vector3(0, 0, sx), lb + Vector3(0, 0, sx), 0.05)
+	# a climbing rope hanging from the balcony (grab it with grip, pull yourself up)
+	var rope = Rope.new()
+	rope.name = "TowerRope"
+	add_child(rope)
+	var rtop: Vector3 = tb + Vector3(3.95, -0.05, 0.0)
+	rope.build(rtop, rtop.y - (base.y + 0.7))
+	ropes.append(rope)
+	geo.cyl("tower_metal", rtop + Vector3(-0.2, 0.0, 0.0), rtop + Vector3(0.05, 0.0, 0.0), 0.04, 0.04, 6, false, false)
 
 
 func _poles() -> void:
@@ -686,12 +686,13 @@ func _houses() -> void:
 			inst.global_transform = Transform3D(b, base)
 			for m in inst.find_children("*", "MeshInstance3D", true, false):
 				(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		# solid: walls plus the gable roof (its outline is convex)
+		# solid: a box exactly on the walls (flat, square corners you can pinch and climb), and the
+		# roof as its own shape with its real overhang
+		geo.col_box(base + b * Vector3(0.0, 2.59, 0.025), Vector3(5.76, 6.18, 9.17), yaw)
 		var pts := PackedVector3Array()
-		for v: Vector3 in [Vector3(-2.9, -0.5, -4.6), Vector3(2.9, -0.5, -4.6), Vector3(-2.9, -0.5, 4.62), Vector3(2.9, -0.5, 4.62),
-				Vector3(-3.03, 5.5, -4.85), Vector3(3.03, 5.5, -4.85), Vector3(-3.03, 5.5, 4.85), Vector3(3.03, 5.5, 4.85),
+		for v: Vector3 in [Vector3(-3.03, 5.5, -4.85), Vector3(3.03, 5.5, -4.85), Vector3(-3.03, 5.5, 4.85), Vector3(3.03, 5.5, 4.85),
 				Vector3(-3.03, 5.85, -4.85), Vector3(3.03, 5.85, -4.85), Vector3(-3.03, 5.85, 4.85), Vector3(3.03, 5.85, 4.85),
-				Vector3(0, 8.94, -4.85), Vector3(0, 8.94, 4.85)]:
+				Vector3(0, 8.94, -4.85), Vector3(0, 8.94, 4.85), Vector3(0, 5.6, -4.85), Vector3(0, 5.6, 4.85)]:
 			pts.append(base + b * v)
 		geo.col_convex(pts)
 		# the eye
@@ -1071,6 +1072,8 @@ func _make_monster() -> void:
 		var players: Array = inst.find_children("*", "AnimationPlayer", true, false)
 		if players.size() > 0:
 			_manim = players[0]
+			# we step the animation ourselves, less often when it is far away (it was costly)
+			_manim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	_msteps = AudioStreamPlayer3D.new()
 	_msteps.stream = load("res://audio/steps.wav")
 	_msteps.pitch_scale = 0.45
@@ -1079,6 +1082,20 @@ func _make_monster() -> void:
 	_msteps.volume_db = 4.0
 	_msteps.position = Vector3(0, 1.5, 0)
 	_monster.add_child(_msteps)
+	# its breathing: silent far off, fading in as it closes on you
+	_mvoice = AudioStreamPlayer3D.new()
+	var vs: AudioStreamWAV = (load("res://audio/weaver_voice.wav") as AudioStreamWAV).duplicate() as AudioStreamWAV
+	vs.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	vs.loop_begin = 0
+	vs.loop_end = vs.data.size() / 2
+	_mvoice.stream = vs
+	_mvoice.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+	_mvoice.unit_size = 9.0
+	_mvoice.max_distance = 75.0
+	_mvoice.volume_db = 6.0
+	_mvoice.max_db = 8.0
+	_mvoice.position = Vector3(0, 4.0, 0)
+	_monster.add_child(_mvoice)
 	_monster.visible = false
 
 
@@ -1111,6 +1128,7 @@ func _start_dark(head: Vector3, fwd: Vector3) -> void:
 	_monster.visible = true
 	_mcaught_t = 0.0
 	_msteps.play()
+	_mvoice.play()
 	_anim("Run", 0.55)
 	var sun: Node = get_node_or_null("DreamSun")
 	if sun != null:
@@ -1124,6 +1142,7 @@ func _end_dark(with_signal: bool = true) -> void:
 	if _monster != null:
 		_monster.visible = false
 		_msteps.stop()
+		_mvoice.stop()
 	var sun: Node = get_node_or_null("DreamSun")
 	if sun != null and visible:
 		(sun as DirectionalLight3D).visible = true
@@ -1141,6 +1160,14 @@ func update_dark(delta: float, head: Vector3, fwd: Vector3) -> void:
 				_start_dark(head, fwd)
 		return
 	_dark_t += delta
+	if _manim != null:
+		# animate at full rate up close, a few times a second far away
+		_anim_acc += delta
+		var dh: float = _monster.global_position.distance_to(head)
+		var every: float = 0.0 if dh < 25.0 else (1.0 / 30.0 if dh < 60.0 else 1.0 / 12.0)
+		if _anim_acc >= every:
+			_manim.advance(_anim_acc)
+			_anim_acc = 0.0
 	if _dark_t >= DARK_TIME:
 		_end_dark()
 		return

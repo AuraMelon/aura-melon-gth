@@ -113,6 +113,13 @@ func _ready() -> void:
 		p.teleport_to(Vector2(gp.x + dir.x * 6.0, gp.z + dir.z * 6.0), atan2(dir.x, dir.z))
 		p.camera.rotation.x = 0.1
 		await _shot("dream_gate_open")
+	if _want("rope"):
+		main.go_dream(false)
+		var dc = main.dreamcore
+		var rp: Vector3 = dc.ropes[0].point(dc.ropes[0].length - 2.0)
+		p.teleport_to(Vector2(rp.x + 3.0, rp.z + 2.5), atan2(3.0, 2.5))
+		p.camera.rotation.x = 0.35
+		await _shot("tower_rope")
 	if _want("dark"):
 		main.go_dream(false)
 		var dc = main.dreamcore

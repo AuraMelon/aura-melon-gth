@@ -429,4 +429,37 @@ thunk = np.sin(2 * np.pi * 95 * t) * np.exp(-t * 22.0) * 0.8 + np.sin(2 * np.pi 
 hum = np.sin(2 * np.pi * 50 * t) * np.exp(-t * 7.0) * 0.25 * (t > 0.01)
 wav("switch.wav", np.tanh((snap + thunk + hum) * 1.2) * 0.9)
 
+# ---- the Weaver's breath (original): a long wet rasping draw that climbs and strains, then a low
+# clicking rattle in its throat; loops every ~7.5 s
+rs = np.random.default_rng(91)
+draw_n = int(SR * 6.4); rat_n = int(SR * 1.1)
+t = np.arange(draw_n) / SR
+noise = rs.standard_normal(draw_n)
+F = np.fft.rfft(noise); fr = np.fft.rfftfreq(draw_n, 1 / SR)
+def band(c, w):
+    return np.fft.irfft(F * np.exp(-((fr - c) / w) ** 2), draw_n)
+bands = [band(c, 90.0 + c * 0.12) for c in (420, 600, 780, 960, 1120)]
+pos = (t / t[-1]) * (len(bands) - 1)           # the rasp climbs through the bands
+draw = np.zeros(draw_n)
+for k, b in enumerate(bands):
+    draw += b / (np.abs(b).max() + 1e-9) * np.clip(1.0 - np.abs(pos - k), 0, 1)
+f0 = 105 + 55 * (t / t[-1]) + 6 * np.sin(2 * np.pi * 0.7 * t) + 3 * rs.standard_normal(draw_n).cumsum() / np.sqrt(draw_n) * 20
+ph = 2 * np.pi * np.cumsum(f0) / SR
+voice = sum(np.sin(ph * h) / h for h in range(1, 9)) * 0.35
+flutter = 0.6 + 0.4 * np.abs(np.sin(2 * np.pi * (38 + 8 * np.sin(t * 1.3)) * t))
+env = np.clip(t / 0.5, 0, 1) * (0.55 + 0.45 * (t / t[-1])) * np.clip((t[-1] - t) / 0.25, 0, 1)
+hiss = band(2600, 1300) + band(4800, 1600) * 0.8 + band(7000, 1500) * 0.4
+hiss = hiss / (np.abs(hiss).max() + 1e-9)
+draw = (draw * 0.9 + voice + hiss * 1.3 * (0.6 + 0.4 * (t / t[-1]))) * flutter * env
+tr = np.arange(rat_n) / SR
+clicks = np.zeros(rat_n)
+period = int(SR / 46.0)
+for k in range(0, rat_n - 200, period):
+    clicks[k:k + 200] += np.exp(-np.arange(200) / 30.0) * (0.7 + 0.3 * rs.random())
+rattle = np.convolve(clicks, np.sin(2 * np.pi * 140 * np.arange(300) / SR) * np.exp(-np.arange(300) / 60.0), "same")
+rattle *= np.clip(tr / 0.08, 0, 1) * np.clip((tr[-1] - tr) / 0.2, 0, 1) * 0.8
+full = np.concatenate([draw, rattle])
+full = np.tanh(full / (np.abs(full).max() + 1e-9) * 2.2) * 0.85
+wav("weaver_voice.wav", loopify(full, 0.15))
+
 print("assets ok")

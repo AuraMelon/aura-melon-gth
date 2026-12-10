@@ -135,6 +135,31 @@ func _ready() -> void:
 	p.teleport_to(Vector2(tw.x + 3.3, tw.z), NAN, tw.y + 30.0)
 	await _frames(30)
 	_check(p.ground_h > tw.y + 12.5, "you can stand on the water tower's balcony (ground %.2f)" % (p.ground_h - tw.y))
+	# the rope on the water tower: grab it, pull down to climb, let go and fall
+	var rope = dc.ropes[0]
+	var rp0: Vector3 = rope.point(rope.length - 1.0)
+	p.teleport_to(Vector2(rp0.x - 0.4, rp0.z), -PI * 0.5)
+	await _frames(20)
+	p.debug_grip = [1.0, 0.0]
+	var hl: Vector3 = p.to_local(rope.point(rope.length - 1.3))
+	p.left_hand.position = hl
+	await _frames(3)
+	_check(p._rope_hold[0] != null, "squeezing grip on the rope grabs it")
+	var y0: float = p.camera.global_position.y
+	for k in 30:
+		p.left_hand.position = hl + Vector3(0, -0.6 * float(k + 1) / 30.0, 0)
+		await _frames(1)
+	await _frames(5)
+	var y1: float = p.camera.global_position.y
+	_check(y1 - y0 > 0.4, "pulling down on the rope hauls you up (%.2f m)" % (y1 - y0))
+	p.debug_grip = [0.0, 0.0]
+	await _frames(2)
+	_check(p._rope_hold[0] == null, "letting go of grip lets go of the rope")
+	p.debug_grip = null
+	p.left_hand.position = Vector3(-0.28, 0.45, -0.35)
+	await _frames(90)
+	_check(p.ground_h > dc.c.y - 5.0 and p.camera.global_position.y < y1, "and you drop back down")
+
 	# lights out: 30 s after the first eye, 20 s of dark with a huge monster; only the pond is safe
 	dc.reset_eyes()
 	var gotc := [0]
@@ -142,10 +167,10 @@ func _ready() -> void:
 	p.teleport_to(Vector2(dc.c.x + 60.0, dc.c.z + 20.0))
 	await _frames(5)
 	dc.touch_eye(0)
-	await _frames(int(29.0 * 60))
-	_check(not dc.dark, "still light just before 30 s")
+	await _frames(int(89.0 * 60))
+	_check(not dc.dark, "still light just before 90 s")
 	await _frames(int(1.5 * 60))
-	_check(dc.dark and main._torch.visible and main.world_env.environment == main.env_dream_dark, "30 s after the first eye: click, dark, head torch on")
+	_check(dc.dark and main._torch.visible and main.world_env.environment == main.env_dream_dark, "90 s after the first eye: click, dark, head torch on")
 	_check(dc._monster != null and dc._monster.visible, "and the monster is out there")
 	var mh: float = 0.0
 	for m in dc._monster.find_children("*", "MeshInstance3D", true, false):

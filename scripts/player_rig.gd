@@ -55,7 +55,14 @@ var _head_ok: bool = false       # _last_head is valid (false right after a tele
 var noclip: bool = false         # owner menu
 var fly: bool = false            # owner menu
 var gravity_scale: float = 1.0   # owner menu (low gravity)
-var ground_fn: Callable = Callable()   # height of solid terrain at (x, z) - nothing can go under it
+var ground_fn: Callable = Callable()
+var ropes: Array = []                  # ropes you can grab in the current place
+var grip: Array = [0.0, 0.0]           # how hard each grip is squeezed (0..1)
+var debug_grip = null                  # tests: force the grips
+var _rope_hold: Array = [null, null]   # per hand: [rope, s] while holding a rope
+var _rope_prev_local: Array = [Vector3.ZERO, Vector3.ZERO]
+var _rope_vel: Vector3 = Vector3.ZERO
+var _rope_launch: Vector3 = Vector3.ZERO   # height of solid terrain at (x, z) - nothing can go under it
 var _shape := SphereShape3D.new()
 var _sweep_shape := SphereShape3D.new()
 var _q := PhysicsShapeQueryParameters3D.new()
@@ -251,6 +258,8 @@ func _vr_move(delta: float) -> void:
 			if ht.origin.is_finite() and _good_basis(ht.basis):
 				fists[i].transform = ht
 		return
+	for i in 2:
+		grip[i] = clampf(((left_hand if i == 0 else right_hand) as XRController3D).get_float("grip"), 0.0, 1.0)
 	gorilla_step(delta, [left_hand.position * 1.0, right_hand.position * 1.0])
 	for i in 2:
 		# The drawn hand is exactly where your controller is, always - even when the physics hand is
@@ -287,7 +296,13 @@ func gorilla_step(delta: float, locals: Array) -> void:
 				loco._last_hand[i] = Vector3(f.x, gf, f.z)
 	_tracked_world = [hands[0], hands[1]]
 	var before_xz := Vector2(global_position.x, global_position.z)
+	if _rope_step(delta, hands, locals, before_xz):
+		return
 	var move: Vector3 = loco.step(delta, global_position, camera.global_position, hands)
+	if _rope_launch != Vector3.ZERO:
+		vel = _rope_launch
+		loco.velocity = _rope_launch
+		_rope_launch = Vector3.ZERO
 	global_position += move
 	pinned = [loco.touching[0], loco.touching[1]]
 	vel = loco.velocity
@@ -319,6 +334,59 @@ func _fall(delta: float) -> void:
 	vel.x *= drag
 	vel.z *= drag
 	global_position += vel * delta
+
+
+## Ropes: a squeezed grip on a rope locks that hand to the rope. While holding, you hang from the
+## rope (no gravity, no ground) and moving your hand moves you instead: pull down to climb, swing
+## with it. Let go and you keep the swing's speed. Returns true while holding.
+func _rope_step(delta: float, hands: Array, locals: Array, before_xz: Vector2) -> bool:
+	if debug_grip != null:
+		grip = [float(debug_grip[0]), float(debug_grip[1])]
+	var any: bool = false
+	for i in 2:
+		var h = _rope_hold[i]
+		if h != null and float(grip[i]) < 0.35:
+			(h[0]).release(h[1])
+			_rope_hold[i] = null
+			if _rope_hold[0] == null and _rope_hold[1] == null:
+				_rope_launch = _rope_vel * 1.15 + Vector3.UP * 0.4     # fly off with the swing
+				loco.reset_pending()
+		elif h == null and float(grip[i]) > 0.6:
+			for r in ropes:
+				var ns: Array = r.nearest(hands[i])
+				if float(ns[1]) < 0.28:
+					_rope_hold[i] = [r, float(ns[0])]
+					r.grab(float(ns[0]), vel)
+					_rope_prev_local[i] = locals[i]
+					break
+		if _rope_hold[i] != null:
+			any = true
+	if not any:
+		return false
+	# hang from the rope: put the holding hand(s) on their rope points
+	var corr := Vector3.ZERO
+	var n: int = 0
+	for i in 2:
+		var h = _rope_hold[i]
+		if h == null:
+			continue
+		var target: Vector3 = (h[0]).point(h[1])
+		corr += target - (hands[i] as Vector3)
+		n += 1
+		# swinging your arm sideways pumps the rope the other way a little
+		var ld: Vector3 = global_transform.basis * ((locals[i] as Vector3) - (_rope_prev_local[i] as Vector3))
+		(h[0]).push(h[1], -ld * 0.25)
+		_rope_prev_local[i] = locals[i]
+	corr /= float(n)
+	var before: Vector3 = global_position
+	global_position += corr
+	_settle(before_xz)
+	var moved: Vector3 = (global_position - before) / maxf(delta, 0.001)
+	_rope_vel = _rope_vel.lerp(moved, 0.35)
+	vel = Vector3.ZERO
+	loco.reset_pending()
+	pinned = [_rope_hold[0] != null, _rope_hold[1] != null]
+	return true
 
 
 ## Head collision + standing: sweep the head from where it was last frame (it slides along walls
@@ -529,6 +597,13 @@ func _desktop_move(delta: float) -> void:
 		if Input.is_key_pressed(KEY_A): stick.x -= 1.0
 	stick = stick.limit_length(1.0)
 	var before := Vector2(global_position.x, global_position.z)
+	var locs: Array = [left_hand.position * 1.0, right_hand.position * 1.0]
+	_tracked_world = [global_transform * locs[0], global_transform * locs[1]]
+	if _rope_step(delta, [_tracked_world[0], _tracked_world[1]], locs, before):
+		return
+	if _rope_launch != Vector3.ZERO:
+		vel = _rope_launch
+		_rope_launch = Vector3.ZERO
 	if stick != Vector2.ZERO:
 		var fwd: Vector3 = -camera.global_transform.basis.z
 		fwd.y = 0.0

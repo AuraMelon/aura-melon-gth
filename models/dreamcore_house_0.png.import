@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://caa3t36w0ruhh"
-path="res://.godot/imported/dreamcore_house_0.png-8792312a2332924212d2ff4a64f949f4.ctex"
+path.s3tc="res://.godot/imported/dreamcore_house_0.png-8792312a2332924212d2ff4a64f949f4.s3tc.ctex"
+path.etc2="res://.godot/imported/dreamcore_house_0.png-8792312a2332924212d2ff4a64f949f4.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "970e713edf781db051df373d525e9c6c"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://models/dreamcore_house_0.png"
-dest_files=["res://.godot/imported/dreamcore_house_0.png-8792312a2332924212d2ff4a64f949f4.ctex"]
+dest_files=["res://.godot/imported/dreamcore_house_0.png-8792312a2332924212d2ff4a64f949f4.s3tc.ctex", "res://.godot/imported/dreamcore_house_0.png-8792312a2332924212d2ff4a64f949f4.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=1024
 detect_3d/compress_to=1
