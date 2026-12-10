@@ -11,23 +11,27 @@ const Geo = preload("res://scripts/world/geo.gd")
 const Mats = preload("res://scripts/world/mats.gd")
 const Vortex = preload("res://scripts/world/vortex.gd")
 
-const SIZE := 480.0           # terrain square (metres)
-const CELL := 4.0             # render grid (collision is every 2 m)
-const COL_STEP := 2.0
-const EDGE_R := 175.0         # the ring of tall hills that hides the end of the world starts here
-const HOUSE_R := 105.0        # the five houses stand evenly round the pond at this distance
+const SIZE := 800.0           # terrain square (metres)
+const CELL := 5.0             # render grid (collision is every 2.5 m)
+const COL_STEP := 2.5
+const EDGE_R := 320.0         # the ring of tall hills that hides the end of the world starts here
+const HOUSE_R := 190.0        # the five houses stand evenly round the pond at this distance
 const POND_R := 10.0
+const EYE_W := 1.1             # eye size (metres)
+const EYE_H := 0.74
 const WATER_Y := 0.0
 # where the five houses stand (local x, z) and which side of each its eye is on
 const HOUSE_SIDES: Array = ["roof", "side", "front", "back", "other side"]
 const HOUSE_ANGLES: Array = [36.0, 108.0, 180.0, 252.0, 324.0]   # degrees round the pond (0 = toward the slide)
-const TOWER_AT := Vector2(-35.0, -49.0)
-const GATE_AT := Vector2(88.0, -122.0)
+const TOWER_AT := Vector2(-70.0, -98.0)
+const GATE_AT := Vector2(160.0, -222.0)
 const SLIDE_X := 0.0          # where the purple slide comes out (local x)
-const SLIDE_WALL_Z := 178.0   # ...through a stone wall facing the pond at this local z
+const SLIDE_WALL_Z := 325.0   # ...through a stone wall facing the pond at this local z
 var flat_spots: Array = []     # [x, z, radius, height] flattened ground (houses, tower, gate)
 var hills: Array = []          # [x, z, height, radius]
 var fence_runs: Array = []
+const BINS := 10
+var _bins: Array = []
 var _hdata := PackedFloat32Array()   # ground heights every 2 m (what the collision uses)
 var _hm: int = 0
 
@@ -95,18 +99,34 @@ func _layout() -> void:
 	keep_clear.append(GATE_AT)
 	hills.clear()
 	var tries: int = 0
-	while hills.size() < 26 and tries < 400:
+	while hills.size() < 55 and tries < 900:
 		tries += 1
 		var a: float = r.randf() * TAU
 		var d: float = sqrt(r.randf()) * (EDGE_R - 10.0)
 		var p := Vector2(sin(a), cos(a)) * d
-		var rad: float = r.randf_range(14.0, 34.0)
+		var rad: float = r.randf_range(16.0, 42.0)
 		var ok: bool = p.length() > 28.0 + rad * 0.6
 		for q: Vector2 in keep_clear:
 			if p.distance_to(q) < rad * 0.7 + 8.0:
 				ok = false
 		if ok:
-			hills.append([p.x, p.y, r.randf_range(4.0, 13.0), rad])
+			hills.append([p.x, p.y, r.randf_range(4.0, 15.0), rad])
+	# bucket the hills on a coarse grid so each height lookup only checks the nearby ones
+	_bins.clear()
+	_bins.resize(BINS * BINS)
+	for i in _bins.size():
+		_bins[i] = []
+	var cell: float = SIZE / float(BINS)
+	for hl: Array in hills:
+		var reach: float = float(hl[3]) * 3.0
+		for bz in BINS:
+			for bx in BINS:
+				var x0: float = -SIZE * 0.5 + float(bx) * cell
+				var z0: float = -SIZE * 0.5 + float(bz) * cell
+				var nx: float = clampf(float(hl[0]), x0, x0 + cell)
+				var nz: float = clampf(float(hl[1]), z0, z0 + cell)
+				if Vector2(nx - float(hl[0]), nz - float(hl[1])).length() < reach:
+					(_bins[bz * BINS + bx] as Array).append(hl)
 	flat_spots.clear()
 	for k in 5:
 		var hp: Vector2 = house_at(k)
@@ -208,10 +228,21 @@ func _slide_wall() -> void:
 		geo.rbox("concrete_plain", c + Vector3(SLIDE_X + sx * (w * 0.5 - 0.4), (foot - 1.0 + top) * 0.5, z + 3.5), Vector3(0.8, top - foot + 1.0, 6.5), 0.0, 0.06, true, false)
 
 
+func _bin_of(x: float, z: float) -> int:
+	if _bins.is_empty():
+		return -1
+	var cell: float = SIZE / float(BINS)
+	var bx: int = clampi(int((x + SIZE * 0.5) / cell), 0, BINS - 1)
+	var bz: int = clampi(int((z + SIZE * 0.5) / cell), 0, BINS - 1)
+	return bz * BINS + bx
+
+
 func _raw(x: float, z: float) -> float:
 	var h: float = 1.6 * sin(x * 0.045 + 0.7) * cos(z * 0.038 - 0.3) + 1.2 * sin((x + z) * 0.03 + 1.9) + 0.5 * sin(x * 0.09) * sin(z * 0.075)
 	h += 2.2 * sin(x * 0.017 + 2.0) * sin(z * 0.021 + 0.4)
-	for hl: Array in hills:
+	var bk: int = _bin_of(x, z)
+	var list: Array = _bins[bk] if bk >= 0 and bk < _bins.size() else hills
+	for hl: Array in list:
 		var dx: float = x - float(hl[0])
 		var dz: float = z - float(hl[1])
 		var rr: float = float(hl[3])
@@ -219,7 +250,7 @@ func _raw(x: float, z: float) -> float:
 		if d2 < 9.0:
 			h += float(hl[2]) * exp(-d2)
 	var r: float = sqrt(x * x + z * z)
-	h += pow(clampf((r - EDGE_R) / 55.0, 0.0, 1.0), 1.6) * 30.0
+	h += pow(clampf((r - EDGE_R) / 70.0, 0.0, 1.0), 1.6) * 34.0
 	return h
 
 
@@ -354,7 +385,7 @@ func _fences() -> void:
 		avoid.append([house_at(k), 13.0])
 	var made: int = 0
 	var tries: int = 0
-	while made < 22 and tries < 300:
+	while made < 40 and tries < 600:
 		tries += 1
 		var a: float = r.randf() * TAU
 		var d: float = r.randf_range(26.0, EDGE_R - 8.0)
@@ -563,10 +594,10 @@ func _water_tower(base: Vector3) -> void:
 
 func _poles() -> void:
 	var prev: Array = []
-	var count: int = 21
+	var count: int = 37
 	for i in count:
-		var x: float = -170.0 + float(i) * 17.0
-		var z: float = 14.0 + 8.0 * sin(x * 0.02) - 0.05 * x
+		var x: float = -306.0 + float(i) * 17.0
+		var z: float = 14.0 + 10.0 * sin(x * 0.013) - 0.04 * x
 		var base: Vector3 = W(x, z, -0.4)
 		var h: float = 8.5
 		var lean := Vector3(_rng.randf_range(-0.25, 0.25), 0, _rng.randf_range(-0.25, 0.25))
@@ -662,7 +693,7 @@ func _eye(pos: Vector3, n: Vector3, tex: Texture2D, curve_r: float = 0.0, axis_c
 	var curved_mesh: ArrayMesh = null
 	if curve_r > 0.0:
 		var right: Vector3 = Vector3.UP.cross(n).normalized()
-		var span: float = 1.9 / curve_r
+		var span: float = EYE_W / curve_r
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var cols: int = 10
@@ -674,10 +705,10 @@ func _eye(pos: Vector3, n: Vector3, tex: Texture2D, curve_r: float = 0.0, axis_c
 				var dir: Vector3 = n * cos(ang) + right * sin(ang)
 				st.set_uv(Vector2(u, 1.0 - v))
 				st.set_normal(dir)
-				st.add_vertex(axis_c + dir * (curve_r + 0.03) + Vector3.UP * (v - 0.5) * 1.28)
+				st.add_vertex(axis_c + dir * (curve_r + 0.03) + Vector3.UP * (v - 0.5) * EYE_H)
 		curved_mesh = st.commit()
 	var q := QuadMesh.new()
-	q.size = Vector2(1.9, 1.28)
+	q.size = Vector2(EYE_W, EYE_H)
 	mi.mesh = q if curved_mesh == null else curved_mesh
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = tex
@@ -866,7 +897,7 @@ func check_touch(hands: Array) -> void:
 		for h: Vector3 in hands:
 			var off: Vector3 = h - (e["pos"] as Vector3)
 			var along: float = off.dot(e["normal"])
-			if along < 0.45 and along > -0.3 and (off - (e["normal"] as Vector3) * along).length() < 0.85:
+			if along < 0.45 and along > -0.3 and (off - (e["normal"] as Vector3) * along).length() < EYE_W * 0.5 + 0.15:
 				touch_eye(i)
 				break
 

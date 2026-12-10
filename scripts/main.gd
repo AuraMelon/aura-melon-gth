@@ -538,7 +538,7 @@ func _dream_setup() -> void:
 	if not _dream_music.playing:
 		_dream_music.play()
 	player.bound_center = Vector2(dreamcore.c.x, dreamcore.c.z)
-	player.bound_radius = 215.0
+	player.bound_radius = 370.0
 	player.reset_motion()
 	dreamcore.reset_eyes()
 	player.ground_fn = func(x: float, z: float) -> float:
