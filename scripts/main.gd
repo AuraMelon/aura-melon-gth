@@ -50,6 +50,9 @@ var _fade_quad: MeshInstance3D
 var _fade_mat: StandardMaterial3D
 var _ambience: AudioStreamPlayer
 var _dream_music: AudioStreamPlayer
+var _switch: AudioStreamPlayer
+var _torch: SpotLight3D
+var env_dream_dark: Environment
 var _whoosh: AudioStreamPlayer
 var _taps: Array[AudioStreamPlayer3D] = []
 var _tap_i: int = 0
@@ -94,6 +97,9 @@ func _ready() -> void:
 	tunnel.build_tunnel(self, Config.TUNNEL_CENTER)
 	tunnel.root.visible = false
 	forest.caught.connect(_on_forest_caught)
+	dreamcore.dark_started.connect(_on_dark_started)
+	dreamcore.dark_ended.connect(_on_dark_ended)
+	dreamcore.caught.connect(_on_dream_caught)
 
 	player = PlayerRig.new()
 	player.xr_active = xr_active
@@ -103,6 +109,17 @@ func _ready() -> void:
 		_quest_perf()
 	_build_overlay()
 	_build_audio()
+	# a head torch for when Dreamcore's lights go out
+	_torch = SpotLight3D.new()
+	_torch.light_color = Color(1.0, 0.95, 0.82)
+	_torch.light_energy = 4.0
+	_torch.spot_range = 40.0
+	_torch.spot_angle = 26.0
+	_torch.spot_angle_attenuation = 0.8
+	_torch.spot_attenuation = 0.7
+	_torch.position = Vector3(0, 0.05, -0.05)
+	_torch.visible = false
+	player.camera.add_child(_torch)
 	_ride_light = OmniLight3D.new()
 	_ride_light.light_color = Color(1.0, 0.85, 1.0)
 	_ride_light.light_energy = 1.4
@@ -260,6 +277,18 @@ func _build_environment() -> void:
 	env_dream.adjustment_enabled = true
 	env_dream.adjustment_saturation = 1.25
 	env_dream.adjustment_brightness = 1.0
+	# Dreamcore with the lights out: black sky, black fog, nothing lit but your torch.
+	env_dream_dark = Environment.new()
+	env_dream_dark.background_mode = Environment.BG_COLOR
+	env_dream_dark.background_color = Color(0.005, 0.006, 0.012)
+	env_dream_dark.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env_dream_dark.ambient_light_color = Color(0.12, 0.13, 0.2)
+	env_dream_dark.ambient_light_energy = 0.12
+	env_dream_dark.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env_dream_dark.fog_enabled = true
+	env_dream_dark.fog_light_color = Color(0.0, 0.0, 0.0)
+	env_dream_dark.fog_density = 0.035
+	env_dream_dark.fog_sky_affect = 1.0
 	# Under the pond: murky turquoise, you can just see the sandy bottom.
 	env_underwater = Environment.new()
 	env_underwater.background_mode = Environment.BG_COLOR
@@ -393,8 +422,14 @@ func _build_audio() -> void:
 	_ambience.volume_db = -6.0
 	add_child(_ambience)
 	_dream_music = AudioStreamPlayer.new()
-	_dream_music.stream = _loop("res://audio/dream_music.wav")
-	_dream_music.volume_db = -9.0
+	var song: AudioStreamMP3 = (load("res://audio/dream_song.mp3") as AudioStreamMP3).duplicate() as AudioStreamMP3
+	song.loop = true
+	_dream_music.stream = song
+	_dream_music.volume_db = -6.0
+	_switch = AudioStreamPlayer.new()
+	_switch.stream = load("res://audio/switch.wav")
+	_switch.volume_db = 2.0
+	add_child(_switch)
 	add_child(_dream_music)
 	_whoosh = AudioStreamPlayer.new()
 	_whoosh.stream = load("res://audio/whoosh.wav")
@@ -509,6 +544,9 @@ func go_forest(fade: bool = true) -> void:
 func _leave_dream() -> void:
 	if _dream_music.playing:
 		_dream_music.stop()
+	if dreamcore.dark:
+		dreamcore.reset_eyes()
+	_torch.visible = false
 	dreamcore.set_active(false)
 	player.ground_fn = Callable()
 	tunnel.root.visible = false
@@ -662,6 +700,37 @@ func ride_vortex(to_dream: bool) -> void:
 			_enter_town(Vector2(town.spawn.x, town.spawn.z), town.spawn_yaw, true, Color(0.7, 0.95, 0.9)))
 
 
+## Click - the lights go out, the music stops, your head torch comes on. Something is coming.
+func _on_dark_started() -> void:
+	_switch.pitch_scale = 1.0
+	_switch.play()
+	_dream_music.stream_paused = true
+	_torch.visible = true
+	if not dreamcore.underwater(player.camera.global_position):
+		world_env.environment = env_dream_dark
+
+
+func _on_dark_ended() -> void:
+	_switch.pitch_scale = 1.15
+	_switch.play()
+	_dream_music.stream_paused = false
+	_torch.visible = false
+	if place == Place.DREAM and not dreamcore.underwater(player.camera.global_position):
+		world_env.environment = env_dream
+
+
+## It got you in the dark: black out and come to in the middle of the pond (the dark goes on).
+func _on_dream_caught() -> void:
+	_fade_quad.visible = true
+	_fade_mat.albedo_color = Color(0, 0, 0, 1)
+	player.reset_motion()
+	player.teleport_to(Vector2(dreamcore.c.x, dreamcore.c.z), PI)
+	var tw: Tween = create_tween()
+	tw.tween_interval(0.8)
+	tw.tween_property(_fade_mat, "albedo_color:a", 0.0, 1.2)
+	tw.tween_callback(func() -> void: _fade_quad.visible = false)
+
+
 ## The forest chaser caught you: silent black-out, wake back at the forest entrance.
 func _on_forest_caught() -> void:
 	if place != Place.FOREST:
@@ -729,7 +798,9 @@ func _process(_delta: float) -> void:
 		if head.y < dreamcore.c.y - 20.0:
 			go_dream(false)
 		else:
-			var want: Environment = env_underwater if dreamcore.underwater(head) else env_dream
+			var cfw: Vector3 = -player.camera.global_transform.basis.z
+			dreamcore.update_dark(_delta, head, cfw)
+			var want: Environment = env_underwater if dreamcore.underwater(head) else (env_dream_dark if dreamcore.dark else env_dream)
 			if world_env.environment != want:
 				world_env.environment = want
 			dreamcore.check_touch([player.fist_world(0), player.fist_world(1)])

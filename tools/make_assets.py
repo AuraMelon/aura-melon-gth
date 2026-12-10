@@ -421,37 +421,12 @@ for k in range(2):
     step_snd[s0:s0 + mm] += (lp_fast(rng.standard_normal(mm), 0.08) * 3 + np.sin(2 * np.pi * 70 * q)) * np.exp(-q * 18)
 wav("steps.wav", step_snd / (np.abs(step_snd).max() + 1e-9) * 0.9)
 
-# ---- eerie dreamcore music box (original slow melody in a minor key, with wow/flutter + drone)
-def tone(freq, dur, t0, amp, buf):
-    n = int(dur * SR); s0 = int(t0 * SR)
-    if s0 + n >= len(buf): n = len(buf) - s0 - 1
-    if n <= 0: return
-    q = np.arange(n) / SR
-    wow = 1.0 + 0.004 * np.sin(2 * np.pi * 5.5 * q)       # music-box flutter
-    ph = 2 * np.pi * np.cumsum(freq * wow) / SR
-    env = np.exp(-q * 3.2) * (1 - np.exp(-q * 400))
-    v = (np.sin(ph) + 0.5 * np.sin(2 * ph) + 0.25 * np.sin(3 * ph) * np.exp(-q * 8)) * env * amp
-    buf[s0:s0 + n] += v
-T = 24.0; n = int(T * SR); t = np.arange(n) / SR
-buf = np.zeros(n)
-A3 = 220.0
-def nt(semi): return A3 * 2 ** (semi / 12.0)
-# a wandering, slightly-off minor lullaby (semitone steps, original)
-mel = [0, 3, 7, 10, 7, 3, 5, 2, 0, -2, 0, 3, 7, 12, 10, 7, 3, 0, 2, 3]
-beat = 0.62
-for i, sm in enumerate(mel):
-    tone(nt(sm + 12), beat * 0.95, i * beat, 0.5, buf)
-    if i % 2 == 0:
-        tone(nt(sm), beat * 1.8, i * beat, 0.22, buf)     # lower echo
-# a low, uneasy drone underneath
-drone = (np.sin(2 * np.pi * 55 * t) * 0.18 + np.sin(2 * np.pi * 82.4 * t + 1) * 0.1) * (0.6 + 0.4 * np.sin(2 * np.pi * t / 12.0))
-buf = buf + drone
-# gentle reverb (a few delayed copies)
-rev = buf.copy()
-for d, g in [(0.09, 0.4), (0.17, 0.3), (0.26, 0.2), (0.4, 0.12)]:
-    k = int(d * SR)
-    rev[k:] += buf[:-k] * g
-buf = np.tanh(rev * 0.8)
-wav("dream_music.wav", loopify(buf / (np.abs(buf).max() + 1e-9) * 0.7, 1.5))
+# ---- a big old light switch: a sharp snap, a hollow thunk and the hum of the mains dying away
+n = int(SR * 0.5); t = np.arange(n) / SR
+rs = np.random.default_rng(77)
+snap = rs.standard_normal(n) * np.exp(-t * 900.0) * 0.9
+thunk = np.sin(2 * np.pi * 95 * t) * np.exp(-t * 22.0) * 0.8 + np.sin(2 * np.pi * 210 * t) * np.exp(-t * 40.0) * 0.4
+hum = np.sin(2 * np.pi * 50 * t) * np.exp(-t * 7.0) * 0.25 * (t > 0.01)
+wav("switch.wav", np.tanh((snap + thunk + hum) * 1.2) * 0.9)
 
 print("assets ok")

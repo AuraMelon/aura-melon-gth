@@ -113,6 +113,27 @@ func _ready() -> void:
 		p.teleport_to(Vector2(gp.x + dir.x * 6.0, gp.z + dir.z * 6.0), atan2(dir.x, dir.z))
 		p.camera.rotation.x = 0.1
 		await _shot("dream_gate_open")
+	if _want("dark"):
+		main.go_dream(false)
+		var dc = main.dreamcore
+		p.teleport_to(Vector2(dc.c.x + 40.0, dc.c.z + 40.0), 0.0)
+		await get_tree().create_timer(0.3).timeout
+		dc._start_dark(p.camera.global_position, -p.camera.global_transform.basis.z)
+		var f: Vector3 = -p.camera.global_transform.basis.z
+		f.y = 0.0
+		var mp: Vector3 = p.camera.global_position + f.normalized() * 28.0
+		dc._monster.global_position = dc.W(mp.x - dc.c.x, mp.z - dc.c.z)
+		dc._dark_t = -100.0
+		p.camera.rotation.x = 0.12
+		await _shot("dark_monster")
+		dc._end_dark()
+		dc.dark = true
+		main._torch.visible = false
+		main.world_env.environment = main.env_dream
+		dc._monster.visible = true
+		dc._mcaught_t = 100.0
+		await _shot("light_monster")
+		dc.reset_eyes()
 	if _want("ride"):
 		main.go_forest(false)
 		var hp: Vector3 = main.forest.hole_pos

@@ -19,3 +19,9 @@
 - "Dreamcore House" by MrEffect_ (https://sketchfab.com/3d-models/dreamcore-house-ed671fbe04ac458cb04e3c2e76b380e4),
   licensed CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/). File: models/dreamcore_house.glb (unchanged).
 - The eye picture on the houses (textures/dream_eye.png) was supplied by the game's owner.
+
+## Dreamcore monster and music
+- "Monster: Weaver Gilla" by Gilla AssetRipper (https://sketchfab.com/3d-models/monster--weaver-gilla-2c40a9639310446ea02d6bf9fe3dfe7b),
+  licensed CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/). File: models/weaver.glb (scaled up in game).
+- Dreamcore music: "Drowsy Liminal Dreamcore" by 9jackjack8 (file audio/dream_song.mp3), supplied by
+  the game's owner; by its file name it appears to come from Pixabay (Pixabay Content License).

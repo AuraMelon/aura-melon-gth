@@ -16,7 +16,18 @@ const CELL := 5.0             # render grid (collision is every 2.5 m)
 const COL_STEP := 2.5
 const EDGE_R := 320.0         # the ring of tall hills that hides the end of the world starts here
 const HOUSE_R := 190.0        # the five houses stand evenly round the pond at this distance
+signal dark_started
+signal dark_ended
+signal caught
+
 const POND_R := 10.0
+# The lights-out: 30 s after the first eye goes red the lights go out for 20 s and a huge thing
+# hunts you. Only the pond is safe.
+const DARK_DELAY := 30.0
+const DARK_TIME := 20.0
+const MONSTER_HEIGHT := 9.0       # metres (the model is scaled to this)
+const MONSTER_SPEED := 6.8        # you can just outrun it (7.5 flat out)
+const MONSTER_CATCH := 6.0
 const EYE_W := 1.1             # eye size (metres)
 const EYE_H := 0.74
 const WATER_Y := 0.0
@@ -50,6 +61,14 @@ var tower_pos: Vector3
 var geo
 var _paths: Array = []        # polylines of Vector2 (local x, z)
 var _rng := RandomNumberGenerator.new()
+var dark: bool = false
+var _count_t: float = -1.0
+var _dark_t: float = 0.0
+var _dark_done: bool = false
+var _monster: Node3D
+var _manim: AnimationPlayer
+var _msteps: AudioStreamPlayer3D
+var _mcaught_t: float = 0.0
 var _terrain_mat: ShaderMaterial
 
 
@@ -352,27 +371,40 @@ func mesh_height(x: float, z: float) -> float:
 	return h11 + (h01 - h11) * (1.0 - u) + (h10 - h11) * (1.0 - v)
 
 
-## The dirt paths: ragged-edged ribbons of dirt laid on the grass.
+## The dirt paths: ragged-edged ribbons of dirt laid right on the drawn hills - every point is
+## dropped onto the actual triangles of the ground (finely, across the width too), so no part of
+## a path floats above the grass or sinks into it.
 func _path_ribbons() -> void:
+	var cols: int = 4
 	for pl: Array in _paths:
 		var pts: Array = []
 		for i in pl.size() - 1:
 			var a: Vector2 = pl[i]
 			var b: Vector2 = pl[i + 1]
-			var n: int = maxi(1, int(a.distance_to(b) / 1.2))
+			var n: int = maxi(1, int(a.distance_to(b) / 0.7))
 			for k in n:
 				pts.append(a.lerp(b, float(k) / float(n)))
 		pts.append(pl[pl.size() - 1])
-		for i in pts.size() - 1:
-			var a: Vector2 = pts[i]
-			var b: Vector2 = pts[i + 1]
-			var d: Vector2 = (b - a).normalized()
+		var rows: Array = []
+		for i in pts.size():
+			var p: Vector2 = pts[i]
+			var d: Vector2 = ((pts[mini(i + 1, pts.size() - 1)] as Vector2) - (pts[maxi(i - 1, 0)] as Vector2)).normalized()
 			var sd := Vector2(-d.y, d.x)
-			var wa: float = 1.25 + 0.35 * sin(a.x * 1.3 + a.y * 0.7) + 0.25 * sin(a.y * 2.1)
-			var wb: float = 1.25 + 0.35 * sin(b.x * 1.3 + b.y * 0.7) + 0.25 * sin(b.y * 2.1)
-			var A := func(p: Vector2) -> Vector3: return c + Vector3(p.x, maxf(height(p.x, p.y), mesh_height(p.x, p.y)) + 0.07, p.y)
-			geo.quad("dirt_path", A.call(a - sd * wa), A.call(a + sd * wa), A.call(b + sd * wb), A.call(b - sd * wb))
-			geo.quad("dirt_path", A.call(b - sd * wb), A.call(b + sd * wb), A.call(a + sd * wa), A.call(a - sd * wa))
+			var w: float = 1.25 + 0.35 * sin(p.x * 1.3 + p.y * 0.7) + 0.25 * sin(p.y * 2.1)
+			# taper the very ends so a path fades into the grass instead of stopping square
+			var endk: float = minf(1.0, minf(float(i), float(pts.size() - 1 - i)) / 3.0)
+			w *= 0.35 + 0.65 * endk
+			var row: Array = []
+			for k in cols + 1:
+				var q: Vector2 = p + sd * w * (float(k) / float(cols) * 2.0 - 1.0)
+				row.append(c + Vector3(q.x, mesh_height(q.x, q.y) + 0.07, q.y))
+			rows.append(row)
+		for i in rows.size() - 1:
+			var ra: Array = rows[i]
+			var rb: Array = rows[i + 1]
+			for k in cols:
+				geo.quad("dirt_path", ra[k], ra[k + 1], rb[k + 1], rb[k])
+				geo.quad("dirt_path", rb[k], rb[k + 1], ra[k + 1], ra[k])
 
 
 ## Odd lengths of fence standing about on the hills for no reason: white pickets and grey boards,
@@ -841,6 +873,10 @@ func _gate(p2: Vector2) -> void:
 ## Close the gate and make every eye normal again (each visit starts fresh).
 func reset_eyes() -> void:
 	gate_open = false
+	_count_t = -1.0
+	_dark_done = false
+	if dark:
+		_end_dark(false)
 	for e: Dictionary in eyes:
 		e["red"] = false
 		(e["mat"] as StandardMaterial3D).albedo_color = Color(1, 1, 1)
@@ -864,6 +900,8 @@ func touch_eye(i: int) -> void:
 	if e["red"]:
 		return
 	e["red"] = true
+	if _count_t < 0.0 and not _dark_done:
+		_count_t = 0.0              # the first eye: the clock starts
 	(e["mat"] as StandardMaterial3D).albedo_color = Color(1.6, 0.12, 0.08)
 	(e["light"] as OmniLight3D).visible = true
 	_touch_sfx.play()
@@ -988,3 +1026,154 @@ func cut_for_tube(points: Array, r: float) -> void:
 	for q: Vector3 in points:
 		rad = maxf(rad, cen.distance_to(q))
 	_terrain_mat.set_shader_parameter("seg_c", Vector4(cen.x, cen.y, cen.z, rad + r + 0.5))
+
+
+# ------------------------------------------------------------------ lights out
+
+## Is the head in the pond (the one safe place in the dark)?
+func in_pond(p: Vector3) -> bool:
+	return Vector2(p.x - c.x, p.z - c.z).length() < POND_R + 0.6
+
+
+func _make_monster() -> void:
+	var sc: PackedScene = load("res://models/weaver.glb") as PackedScene
+	_monster = Node3D.new()
+	_monster.name = "Weaver"
+	add_child(_monster)
+	if sc != null:
+		var inst: Node3D = sc.instantiate() as Node3D
+		_monster.add_child(inst)
+		# scale the model so it stands MONSTER_HEIGHT tall
+		var ab := AABB()
+		var first: bool = true
+		for m in inst.find_children("*", "MeshInstance3D", true, false):
+			var mi: MeshInstance3D = m
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.extra_cull_margin = 20.0
+			var a: AABB = mi.transform * mi.get_aabb()
+			var n: Node = mi.get_parent()
+			while n != null and n != inst:
+				if n is Node3D:
+					a = (n as Node3D).transform * a
+				n = n.get_parent()
+			ab = a if first else ab.merge(a)
+			first = false
+		# the skin is posed by its skeleton, so measure the skeleton (how tall it really stands)
+		var top: float = 0.0
+		for skn in inst.find_children("*", "Skeleton3D", true, false):
+			var sk: Skeleton3D = skn
+			for bi in sk.get_bone_count():
+				var bp: Vector3 = sk.global_transform * sk.get_bone_global_pose(bi).origin
+				top = maxf(top, bp.y - _monster.global_position.y)
+		var tall: float = top * 1.12 if top > 0.01 else ab.size.y
+		var k: float = MONSTER_HEIGHT / maxf(tall, 0.01)
+		inst.scale = Vector3.ONE * k
+		var players: Array = inst.find_children("*", "AnimationPlayer", true, false)
+		if players.size() > 0:
+			_manim = players[0]
+	_msteps = AudioStreamPlayer3D.new()
+	_msteps.stream = load("res://audio/steps.wav")
+	_msteps.pitch_scale = 0.45
+	_msteps.unit_size = 25.0
+	_msteps.max_db = 6.0
+	_msteps.volume_db = 4.0
+	_msteps.position = Vector3(0, 1.5, 0)
+	_monster.add_child(_msteps)
+	_monster.visible = false
+
+
+func _anim(name: String, speed: float = 1.0) -> void:
+	if _manim == null or not _manim.has_animation(name):
+		return
+	if _manim.current_animation != name:
+		var a: Animation = _manim.get_animation(name)
+		a.loop_mode = Animation.LOOP_NONE if name == "Kill" else Animation.LOOP_LINEAR
+		_manim.play(name, 0.25)
+	_manim.speed_scale = speed
+
+
+func _start_dark(head: Vector3, fwd: Vector3) -> void:
+	dark = true
+	_dark_t = 0.0
+	if _monster == null:
+		_make_monster()
+	# it appears far off behind you, never in the pond
+	var back: Vector3 = -Vector3(fwd.x, 0, fwd.z).normalized()
+	if back.length() < 0.1:
+		back = Vector3.BACK
+	var pos: Vector3 = head + back.rotated(Vector3.UP, _rng.randf_range(-0.6, 0.6)) * _rng.randf_range(55.0, 70.0)
+	var lp := Vector2(pos.x - c.x, pos.z - c.z)
+	if lp.length() > EDGE_R - 20.0:
+		lp = lp.normalized() * (EDGE_R - 20.0)
+	if lp.length() < POND_R + 30.0:
+		lp = lp.normalized() * (POND_R + 30.0) if lp.length() > 0.1 else Vector2(0, POND_R + 30.0)
+	_monster.global_position = W(lp.x, lp.y)
+	_monster.visible = true
+	_mcaught_t = 0.0
+	_msteps.play()
+	_anim("Run", 0.55)
+	var sun: Node = get_node_or_null("DreamSun")
+	if sun != null:
+		(sun as DirectionalLight3D).visible = false
+	dark_started.emit()
+
+
+func _end_dark(with_signal: bool = true) -> void:
+	dark = false
+	_dark_done = true
+	if _monster != null:
+		_monster.visible = false
+		_msteps.stop()
+	var sun: Node = get_node_or_null("DreamSun")
+	if sun != null and visible:
+		(sun as DirectionalLight3D).visible = true
+	if with_signal:
+		dark_ended.emit()
+
+
+## Called every frame while you are in Dreamcore.
+func update_dark(delta: float, head: Vector3, fwd: Vector3) -> void:
+	if not dark:
+		if _count_t >= 0.0 and not _dark_done:
+			_count_t += delta
+			if _count_t >= DARK_DELAY:
+				_count_t = -1.0
+				_start_dark(head, fwd)
+		return
+	_dark_t += delta
+	if _dark_t >= DARK_TIME:
+		_end_dark()
+		return
+	if _mcaught_t > 0.0:
+		_mcaught_t -= delta          # playing its kill
+		return
+	var mp: Vector3 = _monster.global_position
+	var to := Vector2(head.x - mp.x, head.z - mp.z)
+	var dist: float = to.length()
+	var target := Vector2(head.x, head.z)
+	var safe: bool = in_pond(head)
+	if safe:
+		# it can't come in the water: it stalks round the shore, watching you
+		var from_c := Vector2(mp.x - c.x, mp.z - c.z)
+		var shore: float = POND_R + 6.0
+		target = Vector2(c.x, c.z) + (from_c.normalized() if from_c.length() > 0.1 else Vector2(1, 0)) * shore
+	var mv: Vector2 = target - Vector2(mp.x, mp.z)
+	var step: float = MONSTER_SPEED * delta
+	if mv.length() > 0.5:
+		var np: Vector2 = Vector2(mp.x, mp.z) + mv.normalized() * minf(step, mv.length())
+		var lp := np - Vector2(c.x, c.z)
+		if lp.length() < POND_R + 4.0:
+			lp = lp.normalized() * (POND_R + 4.0)          # never into the water
+		_monster.global_position = W(lp.x, lp.y)
+		_anim("Run", 0.55)
+	else:
+		_anim("Idle", 1.0)
+	# face you
+	var look := Vector2(head.x - _monster.global_position.x, head.z - _monster.global_position.z)
+	if look.length() > 0.1:
+		var want: float = atan2(look.x, look.y)
+		_monster.rotation.y = lerp_angle(_monster.rotation.y, want, 1.0 - exp(-6.0 * delta))
+	if not safe and dist < MONSTER_CATCH:
+		_mcaught_t = 1.2
+		_anim("Kill", 1.0)
+		caught.emit()

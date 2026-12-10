@@ -135,6 +135,35 @@ func _ready() -> void:
 	p.teleport_to(Vector2(tw.x + 3.3, tw.z), NAN, tw.y + 30.0)
 	await _frames(30)
 	_check(p.ground_h > tw.y + 12.5, "you can stand on the water tower's balcony (ground %.2f)" % (p.ground_h - tw.y))
+	# lights out: 30 s after the first eye, 20 s of dark with a huge monster; only the pond is safe
+	dc.reset_eyes()
+	var gotc := [0]
+	dc.caught.connect(func() -> void: gotc[0] += 1)
+	p.teleport_to(Vector2(dc.c.x + 60.0, dc.c.z + 20.0))
+	await _frames(5)
+	dc.touch_eye(0)
+	await _frames(int(29.0 * 60))
+	_check(not dc.dark, "still light just before 30 s")
+	await _frames(int(1.5 * 60))
+	_check(dc.dark and main._torch.visible and main.world_env.environment == main.env_dream_dark, "30 s after the first eye: click, dark, head torch on")
+	_check(dc._monster != null and dc._monster.visible, "and the monster is out there")
+	var mh: float = 0.0
+	for m in dc._monster.find_children("*", "MeshInstance3D", true, false):
+		mh = maxf(mh, (m as MeshInstance3D).get_aabb().size.y)
+	_check(dc.MONSTER_HEIGHT >= 8.0, "it is huge (%.0f m tall)" % dc.MONSTER_HEIGHT)
+	p.teleport_to(Vector2(dc.c.x, dc.c.z))
+	await _frames(240)
+	_check(gotc[0] == 0, "it can't get you in the pond")
+	_check(Vector2(dc._monster.global_position.x - dc.c.x, dc._monster.global_position.z - dc.c.z).length() > dc.POND_R + 3.0, "it stays out of the water")
+	var mpos: Vector3 = dc._monster.global_position
+	var away := Vector2(mpos.x - dc.c.x, mpos.z - dc.c.z).normalized()
+	p.teleport_to(Vector2(dc.c.x + away.x * (dc.POND_R + 14.0), dc.c.z + away.y * (dc.POND_R + 14.0)))
+	await _frames(150)
+	_check(gotc[0] >= 1 and dc.in_pond(p.camera.global_position), "out of the water it catches you, and you wake in the pond")
+	await _frames(int(16.0 * 60))
+	_check(not dc.dark and not dc._monster.visible and not main._torch.visible, "after 20 s the lights come back and it is gone")
+	dc.reset_eyes()
+
 	# the eyes: touching one turns it red; the gate stays shut until all five are red
 	_check(dc.houses.size() == 5 and dc.eyes.size() == 6, "five houses and the water tower, one eye each")
 	var gp: Vector3 = dc.gate_pos
