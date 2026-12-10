@@ -116,14 +116,23 @@ func _ready() -> void:
 	if _want("ride"):
 		main.go_forest(false)
 		var hp: Vector3 = main.forest.hole_pos
-		p.teleport_to(Vector2(hp.x, hp.z + 3.2), 0.0)
-		p.camera.rotation.x = -0.5
-		await _shot("forest_hole")
-		main.ride_vortex(true)
-		await get_tree().create_timer(1.2).timeout
-		p.camera.rotation.x = -1.3
-		await _shot("ride_vortex")
-		await get_tree().create_timer(2.6).timeout
-		p.camera.rotation.x = 0.0
-		await _shot("ride_shaft")
+		p.teleport_to(Vector2(hp.x, hp.z + 3.4), 0.0)
+		p.camera.rotation.x = -0.55
+		await _shot("slide_mouth")
+		p.camera.rotation.x = -0.2
+		main.ride_slide()
+		await get_tree().create_timer(1.0).timeout
+		p.camera.rotation.x = -1.2
+		await _shot("slide_drop")
+		await get_tree().create_timer(4.0).timeout
+		p.camera.rotation.x = -0.1
+		await _shot("slide_inside")
+		await get_tree().create_timer(12.5).timeout
+		await _shot("slide_end")
+		await get_tree().create_timer(3.5).timeout
+		var sl = main.slide
+		var back: Vector3 = sl.exit_pos + sl.exit_dir * 12.0
+		p.teleport_to(Vector2(back.x, back.z), atan2(sl.exit_dir.x, sl.exit_dir.z))
+		p.camera.rotation.x = 0.05
+		await _shot("slide_exit")
 	get_tree().quit()

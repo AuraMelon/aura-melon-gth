@@ -17,6 +17,8 @@ const POND_R := 10.0
 const WATER_Y := 0.0
 # where the five houses stand (local x, z) and which side of each its eye is on
 const HOUSE_SPOTS: Array = [[40.0, -30.0, "roof"], [-50.0, 8.0, "side"], [12.0, 52.0, "front"], [54.0, 2.0, "back"], [5.0, -62.0, "other side"]]
+const SLIDE_X := 0.0          # where the purple slide comes out (local x)
+const SLIDE_WALL_Z := 84.0    # ...through a stone wall facing the pond at this local z
 const FLAT_SPOTS: Array = [[-42.0, -52.0, 6.5], [40.0, -30.0, 7.0], [-50.0, 8.0, 7.0], [12.0, 52.0, 7.0], [54.0, 2.0, 7.0], [5.0, -62.0, 7.0], [-29.0, 51.0, 8.0]]
 
 var c: Vector3                # origin (world)
@@ -34,6 +36,7 @@ var tower_pos: Vector3
 var geo
 var _paths: Array = []        # polylines of Vector2 (local x, z)
 var _rng := RandomNumberGenerator.new()
+var _terrain_mat: ShaderMaterial
 
 
 func W(x: float, z: float, up: float = 0.0) -> Vector3:
@@ -62,6 +65,7 @@ func build(_parent: Node3D, center: Vector3) -> void:
 	_poles()
 	_houses()
 	_gate(Vector2(-29.0, 51.0))
+	_slide_wall()
 	_bench(Vector2(-6.5, 12.5), deg_to_rad(200.0))
 	geo.commit(self, true)
 	spawn = c + Vector3(1.8, height(1.8, 8.6), 8.6)      # ankle-deep at the edge of the pond
@@ -84,11 +88,54 @@ func height(x: float, z: float) -> float:
 		var d0: float = Vector2(x - spot[0], z - spot[1]).length()
 		var k: float = clampf(1.0 - (d0 - spot[2]) / 7.0, 0.0, 1.0)
 		h = lerpf(h, _raw(spot[0], spot[1]), smoothstep(0.0, 1.0, k))
+	# a steep bank at the north edge: the purple slide bursts out of a stone wall in it
+	var bxa: float = absf(x - SLIDE_X)
+	if z > SLIDE_WALL_Z + 0.5 and bxa < 19.0:
+		var k: float = smoothstep(SLIDE_WALL_Z + 1.0, SLIDE_WALL_Z + 2.6, z) * (1.0 - smoothstep(14.0, 19.0, bxa))
+		h = maxf(h, lerpf(h, slide_foot() + 6.5, k))
 	var d: float = sqrt(x * x + z * z)
 	# the pond: a sandy bowl, a soft shore a little above the water
 	var shore: float = maxf(h, 0.35)
 	var bowl: float = -2.9 + 2.9 * pow(clampf(d / (POND_R - 1.0), 0.0, 1.0), 1.8)
 	return lerpf(minf(bowl, shore), shore, smoothstep(POND_R - 1.5, POND_R + 3.5, d))
+
+
+## Ground level at the foot of the slide's wall (local).
+func slide_foot() -> float:
+	return _raw(SLIDE_X, SLIDE_WALL_Z - 2.0)
+
+
+## World point where the slide's tube ends, flush with the wall, and the way out.
+func slide_exit() -> Vector3:
+	return c + Vector3(SLIDE_X, slide_foot() + 1.6, SLIDE_WALL_Z - 0.35)
+
+
+func _slide_wall() -> void:
+	var foot: float = slide_foot()
+	var z: float = SLIDE_WALL_Z
+	var top: float = foot + 6.6
+	var w: float = 30.0
+	# stone wall with a capping course; buttresses every few metres
+	# the wall, built round a square opening the tube comes through
+	var oh: float = 1.38
+	var oc: float = foot + 1.6
+	var x0: float = SLIDE_X - w * 0.5
+	var x1: float = SLIDE_X + w * 0.5
+	var pieces: Array = [[x0, SLIDE_X - oh, foot - 1.0, top], [SLIDE_X + oh, x1, foot - 1.0, top],
+		[SLIDE_X - oh, SLIDE_X + oh, foot - 1.0, oc - oh], [SLIDE_X - oh, SLIDE_X + oh, oc + oh, top]]
+	for pc: Array in pieces:
+		var cx: float = (float(pc[0]) + float(pc[1])) * 0.5
+		var cy: float = (float(pc[2]) + float(pc[3])) * 0.5
+		geo.box("concrete_plain", c + Vector3(cx, cy, z + 0.4), Vector3(float(pc[1]) - float(pc[0]), float(pc[3]) - float(pc[2]), 0.8), 0.0, true, true)
+	geo.rbox("concrete_plain", c + Vector3(SLIDE_X, top + 0.1, z + 0.35), Vector3(w + 0.3, 0.22, 1.0), 0.0, 0.04, false, false)
+	for k in 7:
+		var bx: float = SLIDE_X - w * 0.5 + 1.0 + float(k) * (w - 2.0) / 6.0
+		if absf(bx - SLIDE_X) < 3.0:
+			continue
+		geo.rbox("concrete_plain", c + Vector3(bx, (foot - 0.5 + top - 0.8) * 0.5, z - 0.15), Vector3(0.9, top - foot - 0.3, 0.5), 0.0, 0.05, true, false)
+	# end walls turning back into the hill
+	for sx in [-1.0, 1.0]:
+		geo.rbox("concrete_plain", c + Vector3(SLIDE_X + sx * (w * 0.5 - 0.4), (foot - 1.0 + top) * 0.5, z + 3.5), Vector3(0.8, top - foot + 1.0, 6.5), 0.0, 0.06, true, false)
 
 
 func _raw(x: float, z: float) -> float:
@@ -164,7 +211,8 @@ func _terrain() -> void:
 	mi.name = "Hills"
 	mi.mesh = st.commit()
 	mi.position = c
-	mi.material_override = _terrain_material()
+	_terrain_mat = _terrain_material()
+	mi.material_override = _terrain_mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	# collision: a 1 m heightmap of the same function
@@ -192,9 +240,19 @@ render_mode diffuse_lambert_wrap;
 uniform sampler2D grass_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D dirt_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D sand_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec3 seg_a[16];
+uniform vec3 seg_b[16];
+uniform int seg_n = 0;
+uniform float seg_r = 1.4;
 varying vec3 wp;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
+	// the purple slide runs just under the hill near its way out: no grass inside the tube
+	for (int i = 0; i < seg_n; i++) {
+		vec3 ab = seg_b[i] - seg_a[i];
+		float t = clamp(dot(wp - seg_a[i], ab) / dot(ab, ab), 0.0, 1.0);
+		if (length(wp - (seg_a[i] + ab * t)) < seg_r) discard;
+	}
 	vec2 q = wp.xz;
 	vec3 g = texture(grass_tex, q / 5.0).rgb;
 	vec3 big = texture(grass_tex, q / 41.0 + vec2(0.3, 0.7)).rgb;
@@ -659,3 +717,16 @@ func set_active(on: bool) -> void:
 ## Is the head under the pond's surface?
 func underwater(p: Vector3) -> bool:
 	return p.y < c.y + WATER_Y and Vector2(p.x - c.x, p.z - c.z).length() < POND_R + 3.0
+
+
+## Cut the hills open wherever the slide's tube passes through them (segments in world space).
+func cut_for_tube(points: Array, r: float) -> void:
+	var a := PackedVector3Array()
+	var b := PackedVector3Array()
+	for i in mini(points.size() - 1, 16):
+		a.append(points[i])
+		b.append(points[i + 1])
+	_terrain_mat.set_shader_parameter("seg_a", a)
+	_terrain_mat.set_shader_parameter("seg_b", b)
+	_terrain_mat.set_shader_parameter("seg_n", a.size())
+	_terrain_mat.set_shader_parameter("seg_r", r)

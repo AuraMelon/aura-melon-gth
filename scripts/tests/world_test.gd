@@ -109,7 +109,7 @@ func _ready() -> void:
 	await _frames(10)
 	var dc = main.dreamcore
 	_check(main.place == main.Place.DREAM, "you can reach Dreamcore")
-	_check(p.ground_h > -0.6 and not dc.underwater(p.camera.global_position), "you arrive in the shallows at the pond's edge, head above water (ground %.2f)" % p.ground_h)
+	_check(p.ground_h - dc.c.y > -0.6 and not dc.underwater(p.camera.global_position), "you arrive in the shallows at the pond's edge, head above water (ground %.2f)" % (p.ground_h - dc.c.y))
 	p.teleport_to(Vector2(dc.c.x, dc.c.z))
 	await _frames(10)
 	_check(main.world_env.environment == main.env_underwater, "the middle of the pond is deep and looks like underwater")
@@ -117,7 +117,7 @@ func _ready() -> void:
 	p.sim_input = Vector2(0, 1)
 	await _frames(300)
 	p.sim_input = Vector2.ZERO
-	_check(p.ground_h > 0.0 and main.world_env.environment == main.env_dream, "walked out of the pond onto the grass (ground %.2f)" % p.ground_h)
+	_check(p.ground_h - dc.c.y > 0.0 and main.world_env.environment == main.env_dream, "walked out of the pond onto the grass (ground %.2f)" % (p.ground_h - dc.c.y))
 	# a hand shoved under the hills comes back up on top of them (no getting stuck in the ground)
 	p.enabled = false
 	var under: Vector3 = p.to_local(p.camera.global_position + Vector3(0.3, -2.5, -0.3))
@@ -129,7 +129,7 @@ func _ready() -> void:
 	for spot: Vector2 in [Vector2(20, 30), Vector2(-50, -20), Vector2(60, -10), Vector2(-20, 70)]:
 		p.teleport_to(Vector2(dc.c.x + spot.x, dc.c.z + spot.y))
 		await _frames(20)
-		var want: float = dc.height(spot.x, spot.y)
+		var want: float = dc.height(spot.x, spot.y) + dc.c.y
 		_check(absf(p.ground_h - want) < 0.25, "the hills are solid at %s (ground %.2f, hill %.2f)" % [spot, p.ground_h, want])
 	var tw: Vector3 = dc.tower_pos
 	p.teleport_to(Vector2(tw.x + 3.3, tw.z), NAN, tw.y + 30.0)
@@ -168,15 +168,33 @@ func _ready() -> void:
 	_check(main.place == main.Place.SLIDING, "through the open gate, the hole pulls you in (place %d)" % main.place)
 	await _frames(560)
 	_check(main.place == main.Place.TOWN, "and drops you back home in the town (place %d)" % main.place)
-	# --- the hidden hole in the forest drops you through the vortex into Dreamcore
+	# --- the purple slide: a real hole in the forest floor, one continuous ride out of the hillside
 	main.go_forest(false)
 	await _frames(10)
 	var hole: Vector3 = main.forest.hole_pos
+	var sl = main.slide
+	_check(sl.length > 120.0, "the slide is one long tube (%.0f m)" % sl.length)
+	p.teleport_to(Vector2(hole.x + 3.0, hole.z))
+	await _frames(10)
+	_check(p.ground_h > -0.1, "the forest floor around the slide's mouth is solid")
 	p.teleport_to(Vector2(hole.x, hole.z))
 	await _frames(10)
-	_check(main.place == main.Place.SLIDING, "stepping into the swirling hole takes you down (place %d)" % main.place)
-	await _frames(560)
-	_check(main.place == main.Place.DREAM and p.camera.global_position.distance_to(dc.spawn) < 2.0, "the vortex ride lands you at the Dreamcore pond")
+	_check(main.place == main.Place.SLIDING, "stepping into the hole drops you into the slide (place %d)" % main.place)
+	var t0: int = Engine.get_process_frames()
+	var deepest: float = 0.0
+	while main.place == main.Place.SLIDING and Engine.get_process_frames() - t0 < 3600:
+		deepest = minf(deepest, p.camera.global_position.y - hole.y)
+		await get_tree().process_frame
+	var secs: float = float(Engine.get_process_frames() - t0) / 60.0
+	_check(main.place == main.Place.DREAM, "the slide comes out in Dreamcore (place %d, %.1f s)" % [main.place, secs])
+	_check(secs > 6.0 and secs < 30.0, "the ride takes a sensible time (%.1f s)" % secs)
+	_check(main.max_ride_jump < 0.6, "no cut or teleport on the way (biggest step %.2f m)" % main.max_ride_jump)
+	_check(deepest < -50.0, "it goes deep under the ground (%.0f m)" % deepest)
+	var out: Vector3 = p.camera.global_position
+	_check(Vector2(out.x - sl.exit_pos.x, out.z - sl.exit_pos.z).length() < 3.0 and Vector2(out.x - dc.spawn.x, out.z - dc.spawn.z).length() > 40.0, "you come out of the hillside at the edge, not at the pond")
+	await _frames(120)
+	var gr: float = dc.c.y + dc.height(p.camera.global_position.x - dc.c.x, p.camera.global_position.z - dc.c.z)
+	_check(main.place == main.Place.DREAM and absf(p.ground_h - gr) < 0.5 and Vector2(p.camera.global_position.x - dc.c.x, p.camera.global_position.z - dc.c.z).length() < 85.0, "and land on the grass inside Dreamcore (ground %.2f)" % (p.ground_h - gr))
 
 	# --- the forest chaser: silent, only comes for you inside its radius, and catches
 	var got := [false]

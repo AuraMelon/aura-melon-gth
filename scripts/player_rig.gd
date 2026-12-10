@@ -44,6 +44,7 @@ var _tap_cd: Array[float] = [0.0, 0.0]       # Gorilla Tag style: a hand can onl
 const TAP_COOLDOWN := 0.15
 var _pending_tp: Array = []         # VR: teleport again once the headset is tracked
 var _wait_ground: int = 0
+const NO_GROUND := -100000.0      # "nothing under you" from _ground_below
 var _drop_from: float = 60.0
 var _sky: float = 0.0          # frames to wait for the physics world after a teleport
 var _last_head: Vector3 = Vector3.ZERO
@@ -140,7 +141,7 @@ func teleport_to(p: Vector2, yaw: float = NAN, from_y: float = NAN, sky: float =
 	loco.reset_pending()
 	_drop_from = 60.0 if is_nan(from_y) else from_y
 	ground_h = _ground_below(Vector3(camera.global_position.x, _drop_from, camera.global_position.z))
-	if ground_h < -49.0:
+	if ground_h <= NO_GROUND:
 		_wait_ground = 30      # colliders not in the physics space yet: hold still until they are
 		ground_h = global_position.y - _base_floor()
 	_sky = sky
@@ -191,7 +192,7 @@ func _process(delta: float) -> void:
 	if _wait_ground > 0:
 		_wait_ground -= 1
 		var g: float = _ground_below(Vector3(camera.global_position.x, _drop_from, camera.global_position.z))
-		if g > -49.0:
+		if g > NO_GROUND:
 			_wait_ground = 0
 			ground_h = g
 			global_position.y = _floor_y() + _sky
@@ -304,10 +305,10 @@ func _settle(prev_xz: Vector2) -> void:
 	var head: Vector3 = camera.global_position
 	var feet_y: float = global_position.y - _base_floor()
 	var g: float = _ground_below(head)
-	if g < -49.0:
+	if g <= NO_GROUND:
 		# Nothing below the head: if a floor is just above it we sank through - stand back on it.
 		var above: float = _ground_below(head + Vector3.UP * 2.5)
-		if above > -49.0 and above > head.y - 1.0:
+		if above > NO_GROUND and above > head.y - 1.0:
 			g = above
 			global_position.y = g + _base_floor()
 	if g > feet_y + Config.STEP_UP and g > ground_h + 0.05:
@@ -437,11 +438,11 @@ func _push_head_out() -> void:
 func _ground_below(p: Vector3) -> float:
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 	_ray.from = p
-	_ray.to = p + Vector3.DOWN * 80.0
+	_ray.to = p + Vector3.DOWN * 220.0
 	_ray.collision_mask = 1
 	var hit: Dictionary = space.intersect_ray(_ray)
 	if hit.is_empty():
-		return -50.0
+		return NO_GROUND
 	return (hit["position"] as Vector3).y
 
 

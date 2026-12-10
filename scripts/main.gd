@@ -12,6 +12,7 @@ const Props = preload("res://scripts/world/props.gd")
 const Forest = preload("res://scripts/world/forest.gd")
 const Dreamcore = preload("res://scripts/world/dreamcore.gd")
 const Vortex = preload("res://scripts/world/vortex.gd")
+const Slide = preload("res://scripts/world/slide.gd")
 const OwnerMenu = preload("res://scripts/owner_menu.gd")
 
 enum Place { INTRO, FALLING, TOWN, FOREST, WARPING, DREAM, SLIDING }
@@ -23,6 +24,15 @@ var intro = null
 var forest = null
 var dreamcore = null
 var tunnel = null
+var slide = null
+var _sliding: bool = false
+var _sl_s: float = 0.0
+var _sl_v: float = 0.0
+var _sl_bank: float = 0.0
+var _sl_switched: bool = false
+var _sl_t: float = 0.0
+var _ride_light: OmniLight3D
+var max_ride_jump: float = 0.0       # tests: biggest single-frame jump of the head while sliding
 var owner_menu = null
 var place: int = Place.INTRO
 
@@ -65,8 +75,19 @@ func _ready() -> void:
 	dreamcore = Dreamcore.new()
 	dreamcore.name = "Dreamcore"
 	add_child(dreamcore)
-	dreamcore.build(self, Config.DREAM_CENTER)
+	# Dreamcore lies deep under the ground beyond the forest's edge, at the bottom of the slide.
+	dreamcore.build(self, forest.hole_pos + Config.DREAM_FROM_HOLE)
 	dreamcore.set_active(false)
+	slide = Slide.new()
+	slide.name = "PurpleSlide"
+	add_child(slide)
+	slide.build(forest.hole_pos, dreamcore.slide_exit(), Vector3(0, 0, -1), func(x: float, z: float) -> float:
+		return dreamcore.c.y + dreamcore.height(x - dreamcore.c.x, z - dreamcore.c.z))
+	var cut: Array = []
+	var s0: float = maxf(slide.length - 48.0, 0.0)
+	for k in 17:
+		cut.append(slide.sample(s0 + (slide.length - s0) * float(k) / 16.0)[0])
+	dreamcore.cut_for_tube(cut, Slide.R + 0.08)
 	tunnel = Vortex.new()
 	tunnel.build_tunnel(self, Config.TUNNEL_CENTER)
 	tunnel.root.visible = false
@@ -78,6 +99,12 @@ func _ready() -> void:
 	player.hand_tapped.connect(_on_tap)
 	_build_overlay()
 	_build_audio()
+	_ride_light = OmniLight3D.new()
+	_ride_light.light_color = Color(1.0, 0.85, 1.0)
+	_ride_light.light_energy = 1.4
+	_ride_light.omni_range = 8.0
+	_ride_light.visible = false
+	player.camera.add_child(_ride_light)
 	_build_motes()
 	owner_menu = OwnerMenu.new()
 	owner_menu.name = "OwnerMenu"
@@ -470,6 +497,19 @@ func _leave_dream() -> void:
 
 ## Surface in Dreamcore: you come up from the bottom of the pond among the hills.
 func go_dream(fade: bool = true) -> void:
+	_dream_setup()
+	player.reset_motion()
+	player.teleport_to(Vector2(dreamcore.spawn.x, dreamcore.spawn.z), PI)
+	if fade:
+		_fade_quad.visible = true
+		_fade_mat.albedo_color = Color(0.75, 0.97, 0.95, 1.0)
+		var tw: Tween = create_tween()
+		tw.tween_property(_fade_mat, "albedo_color:a", 0.0, 1.6)
+		tw.tween_callback(func() -> void: _fade_quad.visible = false)
+
+
+## Everything that makes Dreamcore "the current place" (no moving the player).
+func _dream_setup() -> void:
 	place = Place.DREAM
 	tunnel.root.visible = false
 	dreamcore.set_active(true)
@@ -484,13 +524,74 @@ func go_dream(fade: bool = true) -> void:
 	dreamcore.reset_eyes()
 	player.ground_fn = func(x: float, z: float) -> float:
 		return dreamcore.c.y + dreamcore.height(x - dreamcore.c.x, z - dreamcore.c.z)
-	player.teleport_to(Vector2(dreamcore.spawn.x, dreamcore.spawn.z), PI)
-	if fade:
-		_fade_quad.visible = true
-		_fade_mat.albedo_color = Color(0.75, 0.97, 0.95, 1.0)
-		var tw: Tween = create_tween()
-		tw.tween_property(_fade_mat, "albedo_color:a", 0.0, 1.6)
-		tw.tween_callback(func() -> void: _fade_quad.visible = false)
+
+
+## Down the purple slide: drop into the pipe in the forest floor and really slide, all the way
+## through the ground and out of the hillside into Dreamcore. Gravity speeds you up, friction and
+## air slow you, and bends throw you up the outside wall. Dreamcore takes over (sky, light, music)
+## while you are deep underground, so there is never a cut.
+func ride_slide() -> void:
+	if place == Place.SLIDING:
+		return
+	place = Place.SLIDING
+	player.enabled = false
+	_sliding = true
+	_sl_s = 0.3
+	_sl_v = 1.0
+	_sl_bank = 0.0
+	_sl_switched = false
+	_sl_t = 0.0
+	max_ride_jump = 0.0
+	_ride_light.visible = true
+	_whoosh.play()
+	var ahead: Vector3 = slide.sample(14.0)[0] - slide.mouth
+	_face(ahead)
+
+
+func _slide_step(delta: float) -> void:
+	var sm: Array = slide.sample(_sl_s)
+	var t: Vector3 = sm[1]
+	var acc: float = 9.8 * (-t.y) - 0.018 * _sl_v * _sl_v - 0.3
+	_sl_v = clampf(_sl_v + acc * delta, 4.0, 20.0)
+	_sl_s = minf(_sl_s + _sl_v * delta, slide.length)
+	sm = slide.sample(_sl_s)
+	var p: Vector3 = sm[0]
+	t = sm[1]
+	var d: Vector3 = sm[2]
+	var bx: Vector3 = t.cross(d)
+	# sideways pull on a bend: how fast the tangent swings toward the side, times speed squared
+	var lat: float = slide.lateral(_sl_s, bx)
+	var want: float = clampf(atan(_sl_v * _sl_v * lat / 9.8), -1.15, 1.15)
+	_sl_bank = lerpf(_sl_bank, want, 1.0 - exp(-4.0 * delta))
+	var dir: Vector3 = (d * cos(_sl_bank) + bx * sin(_sl_bank)).normalized()
+	var before: Vector3 = player.camera.global_position
+	var target: Vector3 = p + dir * (Slide.R - 0.72)
+	_sl_t += delta
+	if _sl_t < 0.35:
+		target = before.lerp(target, clampf(_sl_t / 0.35, 0.0, 1.0) * 0.5 + 0.1)     # ease in from where you stood
+	_head_to(target)
+	if _sl_t > 0.4:
+		max_ride_jump = maxf(max_ride_jump, before.distance_to(player.camera.global_position))
+	if not _sl_switched and _sl_s > slide.length * 0.5:
+		# deep under the ground now: Dreamcore's world wakes up ahead of you
+		_sl_switched = true
+		forest.set_active(false, player)
+		_ambience.stop()
+		dreamcore.set_active(true)
+		dreamcore.reset_eyes()
+		_use_env("dream")
+		if not _dream_music.playing:
+			_dream_music.play()
+	if _sl_s >= slide.length - 0.05:
+		_sliding = false
+		_ride_light.visible = false
+		_dream_setup()
+		player.reset_motion()
+		player.set("_head_ok", false)
+		player.enabled = true
+		var fling: Vector3 = t * _sl_v * 0.75
+		player.vel = fling
+		player.loco.velocity = fling
 
 
 ## Puts the player's head at world point p (rides, owner teleports).
@@ -570,7 +671,11 @@ func _hand_or_head_near(p: Vector3, hand_r: float, head_r: float) -> bool:
 
 
 func _process(_delta: float) -> void:
+	if _sliding:
+		_slide_step(_delta)
 	var head: Vector3 = player.camera.global_position
+	if head.y < -400.0 and place != Place.SLIDING and place != Place.WARPING:
+		go_town(false)          # fell out of the world somehow
 	_motes.global_position = head
 	if place == Place.INTRO:
 		# Fell into the glowing hole?
@@ -599,8 +704,8 @@ func _process(_delta: float) -> void:
 		elif _hand_or_head_near(forest.exit_pos + Vector3(0, 1.4, 0), 0.9, 1.3):
 			_warp(Color(0.3, 0.6, 1.0), func() -> void:
 				_enter_town(Vector2(town.black.return_spawn.x, town.black.return_spawn.z), town.black.return_yaw, true, Color(0.3, 0.6, 1.0), town.black.return_spawn.y + 1.2))
-		elif Vector2(head.x - forest.hole_pos.x, head.z - forest.hole_pos.z).length() < 0.95 and head.y < forest.hole_pos.y + 2.5:
-			ride_vortex(true)
+		elif Vector2(head.x - forest.hole_pos.x, head.z - forest.hole_pos.z).length() < 1.15 and head.y < forest.hole_pos.y + 2.5:
+			ride_slide()
 	elif place == Place.DREAM:
 		if head.y < dreamcore.c.y - 20.0:
 			go_dream(false)

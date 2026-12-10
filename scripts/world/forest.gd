@@ -6,7 +6,6 @@ extends Node3D
 const Geo = preload("res://scripts/world/geo.gd")
 const Mats = preload("res://scripts/world/mats.gd")
 const Nature = preload("res://scripts/world/nature.gd")
-const Vortex = preload("res://scripts/world/vortex.gd")
 
 const RADIUS := 260.0
 const CHUNK := 50.0
@@ -15,7 +14,7 @@ const SEE := 46.0                 # trees beyond this are not drawn (the fog hid
 var center: Vector3
 var spawn: Vector3
 var exit_pos: Vector3             # the portal home
-var hole_pos: Vector3 = Vector3.ZERO     # the hidden swirling hole down to Dreamcore
+var hole_pos: Vector3 = Vector3.ZERO     # the mouth of the purple slide down to Dreamcore
 var active: bool = false
 var player = null
 
@@ -54,14 +53,14 @@ func build(c: Vector3) -> void:
 	_rng.seed = 666
 	var geo = Geo.new(self)
 	Mats.build(geo)
-	geo.quad("forest_floor", c + Vector3(-RADIUS - 40, 0, RADIUS + 40), c + Vector3(RADIUS + 40, 0, RADIUS + 40), c + Vector3(RADIUS + 40, 0, -RADIUS - 40), c + Vector3(-RADIUS - 40, 0, -RADIUS - 40))
+	var sa: float = 5.1
+	hole_pos = c + Vector3(cos(sa) * (RADIUS - 55.0), 0, sin(sa) * (RADIUS - 55.0))
+	_floor_with_hole(geo, c, hole_pos, 1.36)
 	geo.col_box(c + Vector3(0, -1, 0), Vector3(RADIUS * 2 + 80, 2, RADIUS * 2 + 80))
 	geo.commit(self, false)
 	spawn = c
 	var ang: float = 2.3
 	exit_pos = c + Vector3(cos(ang) * (RADIUS - 35.0), 0, sin(ang) * (RADIUS - 35.0))
-	var sa: float = 5.1
-	hole_pos = c + Vector3(cos(sa) * (RADIUS - 55.0), 0, sin(sa) * (RADIUS - 55.0))
 	_trees(geo)
 	_exit_portal(geo.mats)
 	_watcher = _make_watcher()
@@ -247,22 +246,51 @@ func _make_watcher() -> Node3D:
 	return w
 
 
-## Far out among the trees: a round concrete lip in the ground with a blue void swirling in it.
-## Step in and you fall through to Dreamcore.
+## The forest floor, with a real round hole cut where the purple slide comes up through it.
+func _floor_with_hole(geo, c: Vector3, h: Vector3, r: float) -> void:
+	var e: float = RADIUS + 40.0
+	var q: float = 3.0
+	var x0: float = c.x - e
+	var x1: float = c.x + e
+	var z0: float = c.z - e
+	var z1: float = c.z + e
+	var F := func(xa: float, xb: float, za: float, zb: float) -> void:
+		geo.quad("forest_floor", Vector3(xa, 0, zb), Vector3(xb, 0, zb), Vector3(xb, 0, za), Vector3(xa, 0, za))
+	F.call(x0, x1, h.z + q, z1)
+	F.call(x0, x1, z0, h.z - q)
+	F.call(x0, h.x - q, h.z - q, h.z + q)
+	F.call(h.x + q, x1, h.z - q, h.z + q)
+	# square-to-circle ring around the opening
+	var n: int = 32
+	for k in n:
+		var a0: float = TAU * float(k) / float(n)
+		var a1: float = TAU * float(k + 1) / float(n)
+		var d0 := Vector3(cos(a0), 0, sin(a0))
+		var d1 := Vector3(cos(a1), 0, sin(a1))
+		var s0: Vector3 = d0 / maxf(absf(d0.x), absf(d0.z)) * q
+		var s1: Vector3 = d1 / maxf(absf(d1.x), absf(d1.z)) * q
+		geo.quad("forest_floor", h + d0 * r, h + d1 * r, h + s1, h + s0)
+
+
+## Rocks and a fallen log half hiding the purple slide's mouth.
 func _build_hole() -> void:
 	var g = Geo.new(self)
 	Mats.build(g)
-	Vortex.make_hole(self, g, hole_pos, 1.0, "rock")
-	# a ring of rocks and a fallen log half hiding it
 	for i in 9:
 		var a: float = TAU * float(i) / 9.0 + _rng.randf_range(-0.2, 0.2)
-		var r: float = _rng.randf_range(2.4, 3.6)
+		var r: float = _rng.randf_range(2.8, 3.8)
 		var s2: float = _rng.randf_range(0.35, 0.8)
 		var p: Vector3 = hole_pos + Vector3(cos(a) * r, 0, sin(a) * r)
 		Nature.blob(g, "rock", p + Vector3(0, s2 * 0.3, 0), Vector3(s2 * 1.3, s2 * 0.7, s2), _rng, p)
 		g.col_box(p + Vector3(0, s2 * 0.3, 0), Vector3(s2 * 1.6, s2 * 0.8, s2 * 1.4))
-	g.cyl("dead_bark", hole_pos + Vector3(-3.5, 0.3, 2.2), hole_pos + Vector3(1.5, 0.35, 3.6), 0.3, 0.24, 8, true, true)
+	g.cyl("dead_bark", hole_pos + Vector3(-3.8, 0.3, 2.6), hole_pos + Vector3(1.5, 0.35, 4.0), 0.3, 0.24, 8, true, true)
 	g.commit(self, false)
+	var l := OmniLight3D.new()
+	l.light_color = Color(0.7, 0.3, 1.0)
+	l.light_energy = 1.2
+	l.omni_range = 6.0
+	l.position = hole_pos + Vector3(0, 1.2, 0)
+	add_child(l)
 
 
 func _make_chaser() -> Node3D:

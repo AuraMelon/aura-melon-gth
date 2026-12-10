@@ -21,7 +21,7 @@ const MODS: Array = [
 	["freeze", "FREEZE MONSTER", true], ["banish", "BANISH MONSTER", false],
 	["summon", "SUMMON MONSTER", false], ["tp_island", "TP SNOW ISLAND", false],
 	["tp_town", "TP TOWN", false], ["tp_black", "TP BLACK HOUSE", false],
-	["tp_forest", "TP FOREST", false], ["tp_hole", "TP VORTEX HOLE", false],
+	["tp_forest", "TP FOREST", false], ["tp_hole", "TP SLIDE", false],
 	["tp_dream", "TP DREAMCORE", false], ["lock", "LOCK MENU", false],
 ]
 
